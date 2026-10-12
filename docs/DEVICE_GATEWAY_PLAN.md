@@ -31,7 +31,7 @@ These are non-negotiable for the demo.
  Buyer's phone                              Seller's phone
    │ Telebirr P2P transfer                      ▲ Telebirr P2P transfer
    ▼                                            │
-┌──────────────────────── Escrow Device (Android, dedicated SIM) ───────────────────────┐
+┌──────────────────────── Telebirr USSD Manager (internal app) ───────────────────────┐
 │  SmsReceiver ──┐                                         ┌── UssdExecutor           │
 │  (Telebirr     │     Local journal (SQLite, WAL)         │   (AccessibilityService  │
 │   sender only) ├──►  every event & command persisted ◄───┤    drives *127# menus)   │
@@ -133,7 +133,7 @@ The resolver never re-dials. It works through these steps in order:
 
 ---
 
-## 4. Device agent (Android app, Kotlin)
+## 4. Telebirr USSD Manager (internal Android app, Kotlin)
 
 | Component | Implementation |
 |---|---|
@@ -188,13 +188,50 @@ POST /device/v1/heartbeat               {…}
 
 ## 6. Device security (it is a hot wallet)
 
-- **Dedicated phone.** Factory reset, set the agent as **Device Owner** (`dpm set-device-owner`), and run in kiosk / lock-task mode. Only the dialer, SMS app and agent are allowed. No Google account, no Play Store, USB debugging off in demo mode.
-- **Device protection.** Screen lock, full-disk encryption (default on Android 10+), and a SIM PIN.
-- **Physical security.** Keep the phone in a locked location, always charging, with a power bank or UPS. Log every time the phone is physically accessed.
-- **Low balance.** Total held never exceeds the cap, so the worst-case loss is bounded.
+The device agent is an **internal-only app called "Telebirr USSD Manager"**:
+
+- It is sideloaded as an APK signed with our own key. It never goes on the Play Store, and only the backend knows it exists.
+- It runs on an **existing phone with no factory reset**.
+
+Keeping the app internal stops outsiders from installing it. It does **not** protect the wallet. The PIN and SMS live on the phone, so **any other app on that phone holding Accessibility, SMS or screen-capture permission can read them.** Securing the phone is therefore the control that matters, and every step below works without a reset.
+
+### Phone hardening (no reset)
+
+1. **Dedicate it.** From now on the phone is used only for this. Nobody uses it as a daily phone and nobody carries it around.
+2. **Remove what isn't needed.** Uninstall or disable every app that isn't required: social apps, browsers other than one, games, VPNs, "cleaner" or "booster" apps, remote-control apps.
+3. **Audit dangerous permissions** and revoke them from everything except our app, the dialer and the SMS app:
+   - Settings → Accessibility, or `adb shell settings get secure enabled_accessibility_services`
+   - SMS permission holders, or `adb shell appops query-op READ_SMS allow`
+   - Device admin apps, notification access, and "Display over other apps"
+4. **Sign out of personal accounts.** Remove personal Google, Telegram and WhatsApp accounts. Optionally keep one dedicated Google account for updates only.
+5. **Lock it down.**
+   - Strong screen lock (6+ digit PIN), with the screen timeout kept short except while charging on the desk
+   - SIM PIN on
+   - "Install unknown apps" off for every app once our APK is installed
+   - Developer options and USB debugging off outside maintenance windows
+6. **Use App Pinning** (Settings → Security → App pinning) to keep the Manager in the foreground. This is built in and needs no Device Owner.
+   - Optional, stronger kiosk mode without a reset: `dpm set-device-owner` works when **no accounts** are on the phone. Remove all accounts first; you can re-add one afterwards if needed.
+7. **Android 13+ sideloading.** You must enable "Allow restricted settings" under App info before Android lets the Manager use Accessibility or SMS. Do this once, then turn off unknown-app installs again.
+8. **Update** the OS and security patches before go-live, then freeze app updates during demos.
+
+### Controls inside the Manager
+
+- **App lock.** The operator needs a PIN or biometric to open the Manager UI, and the PIN vault is unlocked only for USSD execution.
+- **Operator screens:**
+  - live status (online, balance, signal, battery)
+  - command queue and journal
+  - current USSD session (redacted)
+  - **Pause** (stops executing commands locally)
+  - **Approve-on-device mode**: every payout waits for a tap on the phone before dialing. This is useful for demos and as the semi-automatic fallback.
+- **Self-checks.** On start and every hour, the Manager checks that it is the only enabled Accessibility service, that no other app holds SMS permissions, and that the phone isn't rooted. If any check fails, it reports to the backend and refuses commands until an operator clears it.
 - **Device-side checks.** The phone verifies the signature, expiry and nonce on every command, and enforces its own per-payout and daily limits. A compromised backend endpoint therefore still can't drain the wallet beyond those limits.
+
+### Operational controls
+
+- **Physical security.** Keep the phone in a locked location, always charging, with a power bank or UPS.
+- **Low balance.** Total held never exceeds the cap, so the worst-case loss is bounded.
 - **Two-person approval.** Payouts above a threshold need two operators before the backend signs the command.
-- **Rotation and revocation.** Rotate the backend signing key and the device key on any suspicion. Revoking a device key in the console stops it immediately.
+- **Rotation and revocation.** Rotate keys on any suspicion. Revoking the device key in the console stops it immediately.
 
 ---
 
@@ -202,7 +239,7 @@ POST /device/v1/heartbeat               {…}
 
 ### Week 1: Discovery on the real phone (do this first; it decides feasibility)
 
-- [ ] Choose the phone: Android 11–14, close to stock Android (Pixel or Samsung A series), dual SIM.
+- [ ] Prepare the existing phone using §6 "Phone hardening (no reset)". Record its model, Android version and security patch level. Android 11+ is preferred; if it runs a heavily customised OS skin, test USSD automation on it early.
 - [ ] Register the Telebirr wallet at the highest available KYC level and note its daily and balance limits.
 - [ ] Manually record the full `*127#` menu tree for: balance, send money, transaction history. Note the prompts, timeouts and error texts.
 - [ ] Collect 10+ real samples each of the **credit SMS, debit SMS and balance SMS**. Redact and store them as parser test fixtures. Confirm the official sender ID and which fields appear (txn ID, sender name/phone, masked or not, balance).

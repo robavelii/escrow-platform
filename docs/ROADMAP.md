@@ -12,7 +12,7 @@ The design behind it lives in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)
    - CI is green
    - its acceptance criteria are met and tested
    - this file is updated
-4. Branch names, commit style and authorship follow [`CONTRIBUTING.md`](../CONTRIBUTING.md). Feature commits are authored by the owner and co-authored by Claude; build, test, CI and docs commits are authored by Claude.
+4. Branch names, commit style and authorship follow [`CONTRIBUTING.md`](../CONTRIBUTING.md). In feature PRs, implementation and test commits are authored by the owner's GitHub identity and co-authored by Claude. Build, CI and docs commits are authored by Claude.
 
 Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owner input
 
@@ -33,8 +33,8 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 | # | PR | Acceptance criteria | Status |
 |---|---|---|---|
 | 1.1 | `feat(ledger): double-entry ledger with database-enforced invariants` | Accounts, transactions and entries. The **database** rejects unbalanced or single-entry transactions at commit, and rejects any UPDATE, DELETE or TRUNCATE. Postings are idempotent by key, and a replay with different contents is rejected. Concurrent posts with the same key produce exactly one transaction. | ✅ robavelii/escrow#7 |
-| 1.2 | `feat(ledger): account balances with snapshots for high-volume accounts` | Per-escrow accounts keep a running balance under row lock. High-volume accounts compute snapshot + delta. A snapshot job runs. A test proves snapshot + delta equals a full recomputation. | 🔨 next |
-| 1.3 | `feat(audit): tamper-evident per-entity audit trail` | Append-only `audit_events` with a hash chain per entity, a verifier that detects edits, deletes and reordering, and an hourly Merkle root | ⬜ |
+| 1.2 | `feat(ledger): account balances with snapshots for high-volume accounts` | Per-escrow accounts keep a running balance under row lock. High-volume accounts compute snapshot + delta. A snapshot job runs. A test proves snapshot + delta equals a full recomputation. | ✅ robavelii/escrow#8 |
+| 1.3 | `feat(audit): tamper-evident per-entity audit trail` | Append-only `audit_events` with a hash chain per entity, a verifier that detects edits, deletes and reordering, and an hourly Merkle root | 🔨 next |
 | 1.4 | `feat(escrow): agreements and escrow state machine` | Agreement create/accept with a terms snapshot and a locked payout destination. A single `transition()` that runs in one transaction: lock, version check, ledger postings, audit event, outbox event. Illegal transitions are rejected. 50 concurrent releases produce 1 winner. | ⬜ |
 | 1.5 | `feat(escrow): deadline timers` | Deposit and inspection timers are stored as rows and claimed with `SKIP LOCKED`. A timer racing a dispute leaves exactly one outcome. | ⬜ |
 | 1.6 | `test(ledger): property-based invariant tests` | jqwik runs random event sequences. Every invariant in IMPLEMENTATION_PLAN §5.3 holds. | ⬜ |

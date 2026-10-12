@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">USSD Manager</string>
+    <string name="gate_checking">Verifying device integrity…</string>
+    <string name="gate_denied_title">Access denied</string>
+    <string name="gate_denied_body">This device failed its integrity check. The app stays locked until an operator investigates.</string>
+    <string name="gate_allowed_title">Device integrity verified</string>
+    <string name="gate_allowed_body">Local checks passed. Remote attestation and payment commands are not enabled in this build.</string>
+    <string name="gate_details_header">Failed checks (debug builds only)</string>
+</resources>

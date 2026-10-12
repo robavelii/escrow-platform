@@ -4,10 +4,14 @@ name: escrow-dev
 services:
   postgres:
     image: postgres:17-alpine
+    # The superuser password comes only from the git-ignored infra/.env (copy infra/.env.example).
+    # Compose refuses to start without the file, and Postgres refuses to initialise with an empty password.
+    env_file:
+      - path: .env
+        required: true
     environment:
       POSTGRES_DB: escrow
       POSTGRES_USER: escrow_migrator
-      POSTGRES_PASSWORD: escrow_migrator_dev
     ports:
       - "127.0.0.1:5432:5432"
     volumes:

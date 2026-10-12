@@ -10,11 +10,16 @@ Kotlin + Spring Boot 4 modular monolith (Spring Modulith) on PostgreSQL 17.
 ## Commands
 
 ```bash
+cp ../infra/.env.example ../infra/.env                # once; then set POSTGRES_PASSWORD in it
 docker compose -f ../infra/docker-compose.yml up -d   # local Postgres
-./gradlew bootRun                                     # run the API on :8080
+SPRING_DATASOURCE_USERNAME=escrow_migrator \
+SPRING_DATASOURCE_PASSWORD=<your POSTGRES_PASSWORD> \
+  ./gradlew bootRun                                   # run the API on :8080
 ./gradlew build                                       # compile, ktlint, all tests
 ./gradlew ktlintFormat                                # auto-format
 ```
+
+Database credentials have no defaults anywhere in the code. Tests do not need them, because Testcontainers starts its own database.
 
 ## Layout
 

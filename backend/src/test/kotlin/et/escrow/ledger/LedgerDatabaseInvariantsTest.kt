@@ -33,8 +33,8 @@ class LedgerDatabaseInvariantsTest
 
         @BeforeEach
         fun accounts() {
-            debitAccount = ledger.openAccount(AccountCode("asset:raw:$scope"), AccountType.ASSET).id
-            creditAccount = ledger.openAccount(AccountCode("liability:raw:$scope"), AccountType.LIABILITY).id
+            debitAccount = ledger.openAccount(AccountCode("asset:raw:$scope"), AccountType.ASSET, BalanceStrategy.SNAPSHOT).id
+            creditAccount = ledger.openAccount(AccountCode("liability:raw:$scope"), AccountType.LIABILITY, BalanceStrategy.RUNNING).id
         }
 
         private fun insertTransaction(): UUID {

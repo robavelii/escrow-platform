@@ -25,6 +25,15 @@ enum class AccountType(
     CLEARING(Side.CREDIT),
 }
 
+/**
+ * How an account's balance is kept.
+ *
+ * [RUNNING]: a balance row the database updates on every entry. Use for low-contention accounts (one per escrow).
+ * [SNAPSHOT]: latest snapshot plus later entries. Use for accounts touched by most transactions (provider cash,
+ * fees, clearing) so they never become a single row every transaction must lock.
+ */
+enum class BalanceStrategy { RUNNING, SNAPSHOT }
+
 /** Hierarchical account code such as `liability:escrow:<id>:buyer`. */
 @JvmInline
 value class AccountCode(
@@ -45,6 +54,14 @@ data class LedgerAccount(
     val id: UUID,
     val code: AccountCode,
     val type: AccountType,
+    val balanceStrategy: BalanceStrategy,
+)
+
+/** An account whose maintained balance disagrees with the sum of its entries. Must never happen. */
+data class BalanceMismatch(
+    val code: AccountCode,
+    val maintained: Money,
+    val recomputed: Money,
 )
 
 data class Posting(
@@ -132,8 +149,8 @@ class IdempotencyConflictException(
     key: String,
 ) : LedgerException("idempotency key '$key' was already used for a different transaction")
 
-class AccountTypeConflictException(
+class AccountConflictException(
     code: AccountCode,
-    existing: AccountType,
-    requested: AccountType,
+    existing: String,
+    requested: String,
 ) : LedgerException("account $code already exists as $existing, not $requested")

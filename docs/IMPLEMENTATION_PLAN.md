@@ -1,107 +1,202 @@
-# Ethiopia Escrow Platform: Reviewed Plan and Implementation Plan
+# Ethiopia Escrow Platform: Architecture and Implementation Plan
 
-Status: draft v2 (supersedes the original NestJS/USSD plan)
-Target: a controlled pilot with 3–10 users. It runs on simulated money until the legal and provider gates pass.
+Status: draft v3 (supersedes v2, the pilot-sized Django plan)
+Target: a production platform built to scale nationally. The first release is a prototype for 3–10 users that runs on simulated money until the legal and provider gates pass. The prototype runs on the *same* architecture as production; only the deployment size differs.
 
 ---
 
 ## 1. Verdict on the original plan
 
-The original plan's core ideas hold up: a double-entry ledger, an explicit state machine, `UNKNOWN` treated as a hold and never as a retry, a transactional outbox, and legal gates. The rest has five problems:
+The original plan's core ideas hold up: a double-entry ledger, an explicit state machine, `UNKNOWN` treated as a hold and never as a retry, a transactional outbox, and legal gates. The rest has these problems:
 
 | # | Problem | Why it matters |
 |---|---------|----------------|
-| 1 | **The plan relies on unattended USSD payouts and also promises that PINs are never stored.** Those two things can't both be true. | Every USSD payout needs the wallet PIN. An unattended device must therefore hold the PIN, so you end up with a hot wallet sitting on a phone. Android's `sendUssdRequest` handles single-step USSD only. Multi-step menus need Accessibility-service automation, which is brittle and likely breaks Telebirr's terms. |
+| 1 | **The plan relies on unattended USSD payouts and also promises that PINs are never stored.** Those two things can't both be true. | Every USSD payout needs the wallet PIN. An unattended device must therefore hold the PIN, so you end up with a hot wallet sitting on a phone. Android's `sendUssdRequest` handles single-step USSD only, so multi-step menus need fragile Accessibility-service automation. It also **doesn't scale**: one SIM is one serial session, held to the wallet's KYC-tier limits. |
 | 2 | **Licensed aggregators are not considered.** | Chapa, ArifPay and SantimPay already collect payments from Telebirr, CBE Birr, M-Pesa and banks under NBE licences, and some offer payouts. That path is far more realistic than negotiating with Ethio telecom directly or automating a handset. |
-| 3 | **Deposit attribution is not solved.** | A P2P Telebirr transfer has no reliable reference field. Matching on amount and sender phone is ambiguous when two buyers send the same amount. |
+| 3 | **Deposit attribution is not solved.** | A P2P Telebirr transfer has no reliable reference field. Matching on amount and sender phone is ambiguous when two buyers send the same amount, and it gets worse as volume grows. |
 | 4 | **Data residency is not considered.** | Personal Data Protection Proclamation No. 1321/2024 is reported to require local storage of personal data collected in Ethiopia, and NBE rules may add more. An Oracle Cloud region outside Ethiopia may not be allowed. |
-| 5 | **The infrastructure is too heavy for 10 users** (Redis + BullMQ + outbox + Next.js + NestJS). | Running Redis next to Postgres as a durable source of truth means two systems to keep consistent. A Postgres-backed queue is enough. |
+| 5 | **The plan has no explicit scaling design.** | "Add Redis + BullMQ" is not a scaling strategy. Systems like this hit limits through serialisation points, not through framework speed: hot ledger rows, global locks, single-chain audit logs, and a single provider account. Those have to be designed out from day 1. |
 
 The plan also has these smaller gaps:
 
 - The ledger example never moves the liability from the buyer to the seller on release. It has no fee account and no in-transit account.
 - The state machine has no `CANCELLED`, no `REFUND_UNKNOWN`, no handling of partial or over-payment, and no default action when the inspection deadline passes.
-- There is no plan for user-facing channels. In Ethiopia, much small P2P commerce happens on Telegram, so Telegram is the obvious channel.
-- An 8-week schedule that ends in real money is not credible while the licensing answers are unknown. The plan should separate the technical pilot from the real-money pilot.
+- It has no fraud or AML transaction monitoring. A licensed operator at scale will be required to have it.
+- An 8-week schedule that ends in real money is not credible while the licensing answers are unknown.
 
 ---
 
-## 2. Backend stack decision
+## 2. What "scale" means here, and where the real limits are
 
-### Comparison for this specific system
+### Design targets
 
-The system is a solo-built ledger with heavy transactions and an operator console, and it serves fewer than 10 users at first.
+These are targets for load tests, not forecasts.
 
-| Criterion | **Django** (+ Django Ninja) | **Spring Boot** (Kotlin) | **NestJS** | **FastAPI** |
-|---|---|---|---|---|
-| Transactions and row locking | `transaction.atomic`, `select_for_update(skip_locked=)`: first-class | JPA `@Lock(PESSIMISTIC_WRITE)`: first-class | Prisma has no `FOR UPDATE` (raw SQL needed); TypeORM works but has a history of bugs | SQLAlchemy: excellent, but you wire it up yourself |
-| Money types | `Decimal` / int: fine | `BigDecimal` / Long: fine | JS `number` is a hazard; needs discipline (bigint/int only) | fine |
-| Auth, MFA, RBAC, CSRF, sessions | Built in, plus `django-otp`; secure defaults | Spring Security: strongest, but complex and easy to misconfigure | Assemble from Passport and libraries | Assemble everything yourself |
-| Operator console | **Django Admin for free** (locked down; see §6) | Build it | Build it | Build it |
-| Migrations | Built in, reliable | Flyway | Prisma / TypeORM | Alembic |
-| Durable background jobs on Postgres | Procrastinate or django-q2 | JobRunr / db-scheduler | pg-boss / graphile-worker | Procrastinate |
-| Speed for a solo developer | **Fastest** | Slowest | Medium | Medium (glue code) |
-| Supply-chain surface | Small | Small | **Largest** (npm) | Small |
-| Credibility with banks and auditors later | Good | **Best** (Ethiopian banks run Java/SOAP stacks) | OK | OK |
+| Metric | Target |
+|---|---|
+| Registered users | 5M |
+| Escrows created | 2M / month |
+| Peak API throughput | 2,000 req/s |
+| Peak ledger postings | 1,000 txn/s (≈ 4,000 entry rows/s) |
+| API p99 latency (non-payment endpoints) | < 300 ms |
+| Availability | 99.9% (≈ 43 min/month) |
+| Recovery objectives | RPO ≤ 1 min, RTO ≤ 30 min |
 
-### On "Spring is more secure"
+Arithmetic check: 2M escrows a month averages under 1 escrow per second. A single well-tuned PostgreSQL primary handles thousands of short write transactions per second. **Raw throughput is not the risk.** These are the actual ceilings, in order:
 
-That is mostly a myth. Vulnerabilities in a system like this come from design mistakes: missing locks, retrying an `UNKNOWN`, editable ledger rows, weak operator access. The framework rarely causes them. Spring Security is powerful, but it is the configuration most often gotten wrong. Django's secure defaults (CSRF, ORM parameterisation, password hashing, clickjacking headers, `check --deploy`) leave you less to get wrong.
+1. **Payment provider limits.** Provider APIs have rate limits, settlement windows, per-account balance caps and per-wallet KYC limits. The fix is multi-provider routing, per-provider concurrency limits and multiple settlement accounts.
+2. **Serialisation points in our own design.** Single-row balances on the provider and fee accounts, a global audit hash chain, and global locks for liability caps all funnel every transaction through one point. These are designed out in §4.
+3. **Operations.** Manual review queues (disputes, `UNKNOWN` payouts, deposit mismatches) grow linearly with volume unless automated matching and tooling keep pace.
+4. **Database growth.** Ledger, audit and webhook tables grow without bound. The fix is time partitioning from day 1, with sharding prepared but not used.
+
+---
+
+## 3. Backend stack decision (revised for scale)
+
+v2 recommended Django because, for 10 users, its free admin console mattered most. With a long-lived national platform as the goal, the weighting changes. A real back-office gets built anyway. What matters now:
+
+- static typing across a large financial codebase maintained by a growing team
+- throughput per node
+- mature concurrency
+- the bank-integration ecosystem
+- hiring
+
+| Criterion | **Spring Boot 3 + Kotlin** | Django | NestJS | FastAPI | Go (std + sqlc) |
+|---|---|---|---|---|---|
+| Type safety for money and domain code | **Strong** (Kotlin value classes, sealed types, null safety) | Weak (mypy is opt-in) | Medium (TS types erased at runtime; `number` hazard) | Weak to medium | Strong but verbose |
+| Throughput per node | **High** (JVM + Java 21 virtual threads for blocking provider calls) | Low to medium | Medium | Medium | **High** |
+| Transactions and locking | jOOQ `forUpdate().skipLocked()`, Spring `@Transactional`: first-class | First-class | Weak in Prisma | Good (SQLAlchemy) | Manual |
+| Modular monolith enforcement | **Spring Modulith**: verified module boundaries plus a built-in transactional outbox (event publication registry) | Convention only | Convention only | Convention only | Convention only |
+| Security framework | Spring Security plus an OAuth2 resource server: most complete, needs care | Good defaults | Assembled from libraries | Assembled from libraries | Assembled from libraries |
+| Resilience (circuit breakers, bulkheads, rate limits) | Resilience4j, first-class | Libraries | Libraries | Libraries | Libraries |
+| Bank / ISO 20022 / SOAP integrations (Ethiopian banks) | **Best ecosystem** | OK | OK | OK | OK |
+| Hiring in Ethiopia | Strong (bank and telco Java base) | Strong | Strong | Medium | Smaller |
+| Build speed for a solo developer at the start | Slowest | **Fastest** | Medium | Medium | Medium |
 
 ### Recommendation
 
-**Django 5.x + Django Ninja (typed REST) + PostgreSQL 16 + Procrastinate (Postgres job queue).**
+**Kotlin + Spring Boot 3 (Java 21), structured as a modular monolith with Spring Modulith.**
 
-- Django Admin, locked down, is the operator console. That saves about 1–2 weeks.
-- Use one language and one database, and no Redis.
-- Run type checks with mypy and django-stubs.
+- "Spring is more secure" is still mostly a myth. Its advantage here is ecosystem and the controls you can put on the codebase:
+  - typed money
+  - module boundaries enforced in tests
+  - a built-in outbox
+  - Resilience4j for provider calls
+  - the same platform the banks you will integrate with run on
+- **Cost:** about 30–40% slower to reach the prototype than Django. You pay that once. Rewriting a ledger later costs far more.
+- **Use Kotlin, not Java.** It cuts boilerplate, and `@JvmInline value class Money(val centimes: Long)` makes it hard to mix currencies or use floats by accident.
+- **Use jOOQ for the financial modules, not JPA.** Ledger and payment code must issue explicit SQL with explicit locks, without dirty-checking or lazy-loading surprises. Spring Data JDBC is fine for simple CRUD modules.
 
 Alternatives:
 
-- **Spring Boot (Kotlin)** is the right choice only if you already know it well, or a partner bank requires a JVM stack. Plan for about 30–50% more build time.
-- **NestJS** is acceptable only if TypeScript is much stronger for you than Python. If you choose it, use Kysely or raw SQL instead of Prisma, keep money as integer centimes stored as `bigint`, and still plan to build an admin console.
-- **FastAPI** is not recommended here. You would rebuild what Django gives you, and that rebuilt code is where the security bugs would be.
+- **Go** is a valid choice if you prefer it, with equal scaling and less framework. You would assemble more yourself: outbox, module enforcement, security.
+- **Django** remains workable at this scale (stateless nodes scale horizontally), but you will fight weaker typing in money code as the team grows.
+- **NestJS and FastAPI** are not recommended for the ledger core.
 
-### Other stack choices
+### Full stack
 
-| Layer | Choice |
-|---|---|
-| Buyer/seller UI | Mobile-first server-rendered pages: Django templates + HTMX. Add a Telegram bot for notifications and confirmations, and possibly a Telegram Mini App later. Drop Next.js for the pilot. |
-| Jobs | Procrastinate on the same Postgres. Workers claim jobs with `SKIP LOCKED`. Jobs survive restarts by construction. |
-| Hosting | Docker Compose on a single VM. **Location to be confirmed against PDPP and NBE residency rules.** Ethiopian hosting options include Ethio telecom's data centre and local cloud providers. |
-| Edge | Cloudflare. Put the admin behind Cloudflare Access (SSO + device posture), on its own hostname. |
-| Backups | pgBackRest with WAL archiving to object storage, plus a monthly restore test |
-| Observability | Structured JSON logs, Sentry (self-hosted if residency requires it), Uptime Kuma, and a daily reconciliation email |
+| Layer | Choice | Why |
+|---|---|---|
+| Core API | Kotlin, Spring Boot 3, Spring Modulith, jOOQ, Flyway | See above |
+| Database | PostgreSQL 16, with HA via Patroni (VMs) or CloudNativePG (Kubernetes) and PgBouncer | Single source of truth. Partitioned. Shard-ready. |
+| Async | Transactional outbox in Postgres, using the Spring Modulith event publication registry. **Phase 1:** db-scheduler workers on Postgres. **Scale step:** relay the outbox to **Redpanda/Kafka** when consumers or volume require it. | Exactly-once *effects* through idempotent consumers. Postgres remains the record. |
+| Cache / rate limiting | Redis (Valkey), **non-authoritative only**: rate limits, OTP throttling, idempotency fast-path | Losing Redis must never lose money state |
+| Identity | **Keycloak**: OIDC for the web app, mobile app, Telegram and back-office, with MFA for operators. Spring Security acts as the resource server. | One identity system for every client and partner API. Self-hostable in-country. |
+| Secrets / keys | HashiCorp Vault (or OpenBao): dynamic DB credentials, transit encryption for PII, provider keys | Rotation and audit at scale |
+| Customer web | Next.js (PWA, Amharic and English) | SEO, reuse for a Telegram Mini App |
+| Telegram | Bot plus Mini App | Primary channel for P2P commerce in Ethiopia |
+| Mobile (later) | Flutter | One codebase, works well on the low-end Android devices common in the market |
+| Back-office | A separate React app (Refine), behind Cloudflare Access + Keycloak MFA, calling a separate `admin` API | Isolated blast radius from the customer API |
+| API contracts | OpenAPI-first, with generated TypeScript and Dart clients | Keeps clients in sync |
+| Observability | OpenTelemetry → Prometheus, Grafana, Loki, Tempo; Sentry (self-hosted) | Traces across API, worker and provider |
+| Deploy | Containers. **Prototype:** Docker Compose on 2 VMs. **Production:** Kubernetes (k3s or managed, in-country) with Helm and Argo CD. Terraform/Ansible from day 1. | The same images run at every stage, so no rework is needed |
+| Edge | Cloudflare (WAF, DDoS, Access). **Confirm** that this is compatible with the data residency rules. | |
+| Backups | pgBackRest: WAL archiving plus PITR, cross-site copy, monthly restore drills | RPO ≤ 1 min |
+| Load testing | k6 in CI (nightly) against a production-shaped staging environment | Prove the targets in §2 |
 
 ---
 
-## 3. Payment integration strategy (revised)
+## 4. Architecture
 
-Rank the options by how realistic and how safe they are, and pursue the top two in parallel.
+### 4.1 Shape: a modular monolith first, with services extracted on evidence
 
-| Tier | Route | Deposits | Payouts | Action |
+```
+               Cloudflare (WAF, Access)
+                        │
+      ┌─────────────────┼──────────────────────┐
+  Next.js / Mini App   Flutter (later)    Back-office (React)
+      └───────┬─────────┴──────────┬───────────┘
+              │ OIDC (Keycloak)    │
+      ┌───────▼────────┐   ┌───────▼────────┐
+      │ core-api (N×)  │   │ admin-api (N×) │   same codebase, separate deployables
+      └───────┬────────┘   └───────┬────────┘
+              │   Spring Modulith modules:
+              │   identity · agreements · escrow · ledger · payments ·
+              │   recon · risk · audit · notify · ops
+      ┌───────▼───────────────────────────────┐
+      │ PostgreSQL primary ── sync standby ── async replicas (reporting)
+      │   outbox / event_publication table    │
+      └───────┬───────────────────────────────┘
+              │ outbox relay
+      ┌───────▼────────┐       ┌──────────────────────┐
+      │ workers (N×)   │──────►│ payments-gateway     │ ← first service to extract:
+      │ escrow, recon, │       │ provider adapters,   │   separate network zone,
+      │ notify, risk   │       │ webhooks, secrets    │   provider-specific scaling
+      └────────────────┘       └──────────┬───────────┘
+                                          │ mTLS, egress allowlist
+                      Chapa · ArifPay · SantimPay · Telebirr API · bank APIs
+```
+
+Rules:
+
+- **Every node is stateless.** Any API or worker node can die at any time without losing state. All money state lives in Postgres.
+- **One deployable at first** (`core`, with role flags `api`, `admin-api` and `worker`). Spring Modulith tests enforce that modules talk only through public APIs and events. Extracting a module later is then a deployment change, not a rewrite.
+- **Extraction order (only when triggered):**
+  1. `payments-gateway`: different security zone, provider credentials, egress rules
+  2. `notify`: bursty, external SMS/Telegram rate limits
+  3. `risk`: heavier compute, ML later
+
+  **The ledger is extracted last, if ever.** Splitting it from escrow state turns local transactions into sagas.
+- **The read side is separate.** User dashboards, statements and reports read from replicas or projections. Decisions that move money always read from the primary under lock.
+
+### 4.2 Removing serialisation points (the scaling work that matters)
+
+| Hotspot | Naive design | Scalable design |
+|---|---|---|
+| Provider and fee account balances | One `balance` row updated by every transaction, so every transaction locks it | **No running balance on high-traffic accounts.** Balance = latest `account_balance_snapshots` row + sum of entries since. A snapshot job runs every N minutes. Per-escrow accounts *may* keep running balances, because contention there is per escrow. |
+| Audit integrity | One global hash chain, so every write serialises | **A hash chain per entity** (e.g. per escrow). An **hourly Merkle root** over all events is written to a WORM bucket (object lock) and an external timestamp. |
+| Global liability cap | A global lock on every release | Per-user and per-escrow limits are enforced inline. The **global cap** is a materialised aggregate updated asynchronously, plus a reconciliation check. A breach flips `payouts_paused`. |
+| Payout submission | One worker, one provider account | Workers claim with `SKIP LOCKED`. A per-provider token bucket and concurrency limit, a Resilience4j circuit breaker, and **multiple settlement accounts per provider** where contracts allow. |
+| IDs | `BIGSERIAL` | **UUIDv7**: time-ordered and index-friendly, not enumerable, and safe for future sharding |
+| Table growth | Single tables | **Monthly partitions** (`pg_partman`) on `ledger_entries`, `audit_events`, `provider_transactions`, `webhook_inbox` and `outbox`. Old partitions are detached to cold storage according to the retention policy. |
+| Future sharding | Not possible | Every financial row carries `escrow_id`, and no cross-escrow transaction exists except fee sweeps (batched). If Postgres ever runs out, shard by `escrow_id` with Citus. |
+| Webhook bursts | Processed inline | Verify the signature, insert into `webhook_inbox`, return 200, then process asynchronously and idempotently |
+
+### 4.3 Payment integration strategy
+
+Rank the options by how realistic and how safe they are, and pursue A and B in parallel. All of them sit behind one `PaymentProvider` port. At scale, a **router** picks a provider per payout based on capability, health, cost and limits.
+
+| Tier | Route | Deposits | Payouts | Role |
 |---|---|---|---|---|
-| **A** | **Licensed aggregator** (Chapa, ArifPay, SantimPay; possibly dLocal for wallet payouts) | Hosted checkout with *your* order reference, plus a signed webhook. This solves attribution. | Chapa's documented Transfer API sends to bank accounts. Ask each aggregator whether it supports wallet payouts. | **Contact them in week 1.** This is the most likely pilot path. Funds are held in the aggregator balance or a partner bank account. |
-| **B** | **Telebirr official merchant API** (C2B checkout, B2C, or the disbursement API) | Merchant checkout with an order ID | B2C or disbursement, if granted under contract | Apply in parallel. Requires a registered business. |
-| **C** | **Bank escrow/trust account** with a partner bank, holding the money in custody | Bank transfer with a reference | Bank transfer | This is the long-term answer to "who legally holds the funds". |
-| **D** | **Operator-assisted manual payout.** An operator sends the money on their own phone and records the reference, with two-person approval. | Not applicable | Manual. Fine for 10 users. | **Fallback for the pilot.** No PIN ever touches the system. |
-| ~~E~~ | Unattended USSD or modem automation | — | — | **Deprioritised.** Revisit only with written provider permission and an HSM-like answer for PIN custody. |
+| **A** | **Licensed aggregator** (Chapa, ArifPay, SantimPay; dLocal for wallet payouts) | Hosted checkout with *your* order reference, plus a signed webhook | Chapa's documented Transfer API sends to bank accounts. Ask each aggregator about wallet payouts. | Primary at launch |
+| **B** | **Telebirr official merchant API** (C2B, B2C or disbursement under contract) | Merchant checkout with an order ID | B2C, if granted | Primary for Telebirr at scale (lower cost, no intermediary) |
+| **C** | **Bank escrow/trust account** with a partner bank | Transfer with a reference | Bank transfer | Long-term custody model |
+| **D** | **Operator-assisted manual payout** with maker-checker | — | Manual | Prototype fallback and break-glass. Does not scale; must not be on the main path. |
+| ~~E~~ | Unattended USSD or modem automation | — | — | **Rejected.** It doesn't scale and has no safe answer for PIN custody. |
 
-The system code does not change between tiers, because every tier sits behind the `PaymentProvider` port. Tier D is simply a provider that creates a task for an operator instead of making an API call.
+**Deposit attribution:**
 
-### Deposit attribution, in order of preference
+1. Provider checkout with the order reference embedded, confirmed by a status lookup.
+2. A bank narration reference.
+3. Unique-amount jitter as the last resort, prototype only.
 
-1. **Provider checkout with the order reference embedded.** The provider's webhook returns that reference, and the system then confirms it with a status query.
-2. **Bank transfer reference:** a unique escrow code that the buyer types into the narration field.
-3. **Unique-amount jitter (only if 1 and 2 are unavailable):** the requested amount carries a unique centime suffix, such as 5,000.37 ETB. Match on amount, sender MSISDN and time window, then have an operator confirm.
-
-**SMS receipts never fund an escrow on their own.** SMS can be spoofed and forwarded. An SMS is a *hint* that triggers a lookup; it is not *evidence*.
+SMS receipts are hints, never evidence.
 
 ---
 
-## 4. Domain model
+## 5. Domain model
 
-### 4.1 Escrow state machine (revised)
+### 5.1 Escrow state machine
 
 ```
 DRAFT ──accept(both)──► AWAITING_DEPOSIT ──deposit verified (exact)──► FUNDED
@@ -123,23 +218,23 @@ REFUND_PENDING  ──submitted──► REFUND_IN_FLIGHT ──confirmed──�
 
 Rules:
 
-- **When the inspection deadline passes, funds release to the seller** unless the buyer opened a dispute. This default must be written into the participant terms.
-- **Every transition is a single function** that runs inside one DB transaction. It takes `SELECT … FOR UPDATE` on the escrow row, validates the transition, writes the state, writes the audit event, and writes the outbox job. No other code path writes `escrows.state`.
-- Disputes can be opened only before release has been submitted.
+- **When the inspection deadline passes, funds release to the seller** unless the buyer opened a dispute. This default must be written into the terms.
+- **There is one transition function per escrow.** It runs in one transaction: `SELECT … FOR UPDATE` on the escrow row, validate, write the state with an optimistic `version`, then write the audit event and the outbox event. No other code writes `escrows.state`. The lock is per escrow, so the design scales.
+- **Deadline timers** are rows (`escrow_timers(escrow_id, fire_at, kind)`) scanned by workers with `SKIP LOCKED`. There are no in-memory schedulers.
 
-### 4.2 Ledger accounts and postings
+### 5.2 Ledger accounts and postings
 
 Every account is denominated in ETB, and all amounts are stored as integer centimes (`BIGINT`).
 
-| Account | Type |
-|---|---|
-| `asset:provider:{provider}` | Asset: money held at the aggregator, wallet or bank |
-| `asset:in_transit:{provider}` | Asset: payouts submitted but not yet confirmed |
-| `liability:escrow:{escrow_id}:buyer` | Liability: funds held for the buyer |
-| `liability:escrow:{escrow_id}:seller` | Liability: funds released and owed to the seller |
-| `liability:unallocated_receipts` | Liability: money received but not yet matched |
-| `revenue:fees` | Revenue |
-| `expense:provider_fees` | Expense |
+| Account | Type | Balance strategy |
+|---|---|---|
+| `asset:provider:{provider}:{settlement_acct}` | Asset | Snapshot + delta (hot) |
+| `asset:in_transit:{provider}` | Asset | Snapshot + delta (hot) |
+| `liability:escrow:{escrow_id}:buyer` | Liability | Running balance (per escrow) |
+| `liability:escrow:{escrow_id}:seller` | Liability | Running balance (per escrow) |
+| `liability:unallocated_receipts` | Liability | Snapshot + delta |
+| `revenue:fees` | Revenue | Snapshot + delta. Fees accrue per escrow and are swept in batches. |
+| `expense:provider_fees` | Expense | Snapshot + delta |
 
 Example: a 5,000 ETB escrow with a 1% platform fee paid by the seller.
 
@@ -152,209 +247,204 @@ Example: a 5,000 ETB escrow with a 1% platform fee paid by the seller.
 | Payout confirmed | asset:in_transit | asset:provider | 4,950.00 |
 | Provider charged a fee | expense:provider_fees | asset:provider | x |
 
-Money in `asset:in_transit` shows up on the balance sheet, so a `PAYOUT_UNKNOWN` amount stays visible. It is neither "paid" nor "available".
+### 5.3 Invariants enforced *in the database*
 
-### 4.3 Invariants enforced *in the database*, not just in code
-
-1. **Each transaction balances.** A `DEFERRABLE INITIALLY DEFERRED` constraint trigger on `ledger_entries` checks that `SUM(debit) = SUM(credit)` per `ledger_txn_id` at commit.
-2. **Ledger entries are append-only.** The app DB role is `REVOKE UPDATE, DELETE ON ledger_entries, ledger_transactions, audit_events`. Errors are corrected only with compensating transactions.
-3. **One payout per escrow.** `UNIQUE (escrow_id, kind)` on `payout_intents` where `kind ∈ {RELEASE, REFUND}`, with a partial index that excludes `CANCELLED_SAFE`.
-4. **External references are unique.** `UNIQUE (provider, provider_reference)` on `provider_transactions`.
-5. **No escrow balance goes negative.** Check `CHECK` on derived balance rows, or check with a lock before posting.
-6. **The audit trail is tamper-evident.** `audit_events.hash = sha256(prev_hash || row)`, and a nightly job verifies the chain.
-7. **Money fields are integers.** `amount BIGINT CHECK (amount > 0)`, `currency CHAR(3) CHECK (currency = 'ETB')`.
+1. **Each transaction balances.** A `DEFERRABLE INITIALLY DEFERRED` constraint trigger checks `SUM(debit) = SUM(credit)` per `ledger_txn_id` at commit.
+2. **Ledger entries are append-only.** The app role is `REVOKE UPDATE, DELETE` on the ledger and audit tables. Errors are corrected only with compensating transactions.
+3. **One payout per escrow per kind.** `UNIQUE (escrow_id, kind)` on `payout_intents` (partial, excluding `CANCELLED_SAFE`).
+4. **External references are unique.** `UNIQUE (provider, provider_reference)`.
+5. **No per-escrow liability goes negative.** Enforced by `CHECK` on the running-balance rows.
+6. **Money fields are integers.** `amount BIGINT CHECK (amount > 0)`, `currency CHAR(3) CHECK (currency = 'ETB')`.
+7. **The audit trail is tamper-evident.** There is a hash chain per entity, and hourly Merkle roots are anchored in WORM storage.
 
 ---
 
-## 5. Schema (core tables)
+## 6. Schema (core tables)
+
+All IDs are UUIDv7. `(P)` marks a table partitioned monthly.
 
 ```
-users(id, phone, telegram_id, full_name, kyc_level, fayda_id_hash, role, mfa_enabled, created_at)
+users(id, phone, telegram_id, keycloak_sub UNIQUE, full_name, kyc_level, fayda_id_hash, status, created_at)
 agreements(id, buyer_id, seller_id, amount, currency, fee_bps, fee_payer, description,
-           delivery_deadline, inspection_hours, terms_version, buyer_accepted_at, seller_accepted_at)
+           delivery_deadline, inspection_hours, terms_version, payout_destination_id,
+           buyer_accepted_at, seller_accepted_at)
 escrows(id, agreement_id UNIQUE, state, version, funded_at, released_at, updated_at)
-escrow_transitions(id, escrow_id, from_state, to_state, actor_id, reason, created_at)    -- append-only
-payment_intents(id, escrow_id, direction[IN|OUT], kind, amount, provider, idempotency_key UNIQUE,
-                status[PENDING|SUBMITTED|SUCCEEDED|FAILED|UNKNOWN|CANCELLED_SAFE],
-                approved_by, second_approved_by, created_at)
+escrow_transitions(id, escrow_id, from_state, to_state, actor_id, reason, created_at)          (P)
+escrow_timers(id, escrow_id, kind, fire_at, fired_at)
+payout_destinations(id, user_id, provider, account_ref_encrypted, verified_at, locked_at)
+payment_intents(id, escrow_id, direction, kind, amount, provider, settlement_account,
+                idempotency_key UNIQUE, status, approved_by, second_approved_by, created_at)
 provider_transactions(id, payment_intent_id, provider, provider_reference, status,
-                      raw_response_redacted JSONB, received_at, UNIQUE(provider, provider_reference))
-webhook_inbox(id, provider, signature_valid, payload JSONB, dedupe_key UNIQUE, processed_at)
-ledger_accounts(id, code UNIQUE, type, currency)
-ledger_transactions(id, escrow_id, kind, payment_intent_id, created_at)
-ledger_entries(id, ledger_txn_id, account_id, debit BIGINT, credit BIGINT,
-               CHECK ((debit > 0) <> (credit > 0)))
-api_idempotency_keys(key, user_id, request_hash, response JSONB, created_at, PRIMARY KEY(user_id, key))
-reconciliation_runs(id, provider, period_start, period_end, statement_file_sha256,
-                    opening_balance, closing_balance, status)
-reconciliation_exceptions(id, run_id, kind, ref, amount, status, resolved_by, resolution_note)
-audit_events(id, actor_id, action, entity, entity_id, before JSONB, after JSONB,
-             correlation_id, ip, prev_hash, hash, created_at)                            -- append-only
-system_flags(key PRIMARY KEY, value, updated_by, updated_at)                            -- e.g. payouts_paused
+                      raw_response_redacted JSONB, received_at)                                (P)
+webhook_inbox(id, provider, signature_valid, payload JSONB, dedupe_key, processed_at)           (P)
+ledger_accounts(id, code UNIQUE, type, currency, balance_strategy)
+ledger_transactions(id, escrow_id, kind, payment_intent_id, created_at)                         (P)
+ledger_entries(id, ledger_txn_id, escrow_id, account_id, debit, credit, created_at,
+               CHECK ((debit > 0) <> (credit > 0)))                                             (P)
+account_balances(account_id PK, balance, version)              -- per-escrow (cold) accounts only
+account_balance_snapshots(account_id, as_of_entry_id, balance, created_at)  -- hot accounts
+event_publication(...)                                         -- Spring Modulith outbox       (P)
+api_idempotency_keys(user_id, key, request_hash, response JSONB, created_at, PK(user_id, key))
+risk_alerts(id, rule, subject_type, subject_id, score, status, created_at)
+reconciliation_runs(id, provider, settlement_account, period, statement_sha256, opening, closing, status)
+reconciliation_exceptions(id, run_id, kind, ref, amount, status, resolved_by, note)
+audit_events(id, entity, entity_id, actor_id, action, before JSONB, after JSONB,
+             correlation_id, ip, prev_hash, hash, created_at)                                   (P)
+audit_anchors(id, period_start, period_end, merkle_root, worm_object_key, created_at)
+system_flags(key PK, value, updated_by, updated_at)
 ```
 
 ---
 
-## 6. Security controls (pilot-sized)
+## 7. Security controls
 
 | Area | Control |
 |---|---|
-| Operator access | The admin runs on a separate hostname behind Cloudflare Access, with Django `django-otp` TOTP on top and an IP allowlist where possible. Ledger, transition and audit models are **read-only in the admin**. Every financial action is a custom admin action that calls a domain service. |
-| Maker-checker | Exception payouts, manual (Tier D) payouts, `UNKNOWN → retry`, beneficiary changes and policy changes each need **two different operators**. The DB records `approved_by` and `second_approved_by`, with a `CHECK` that they differ. |
-| Limits | Per-escrow maximum (e.g. 10,000 ETB in the pilot), per-user daily maximum, global outstanding-liability cap, and a payout velocity limit. All values live in `system_flags`. |
-| Kill switch | `payouts_paused` is checked inside the payout worker's transaction. Reconciliation sets it automatically on a balance shortfall. |
-| Beneficiary integrity | The payout destination is locked when the seller accepts the agreement. Changing it re-runs acceptance and triggers a cooling-off delay. |
-| Webhooks | Each webhook's signature is verified, the raw payload goes to `webhook_inbox`, duplicates are rejected by `dedupe_key`, and the system **always confirms the result with a status query** before posting to the ledger. |
-| Secrets | Secrets live in env files or Docker secrets, root-owned with mode 600. Rotate them quarterly. The system never stores a wallet PIN. |
-| User authentication | Phone OTP via an SMS aggregator or the Telegram login widget. Use step-up OTP for release confirmation. |
-| Data | Collect minimal PII and hash Fayda IDs. Encrypt sensitive columns with `pgcrypto` or app-level encryption. Retention follows the PDPP and NBE recordkeeping rules. |
-| Supply chain | Pin dependencies (`uv.lock`), use Dependabot, and run `pip-audit` in CI. |
+| Identity | Keycloak. Customers log in with phone OTP or Telegram; operators use WebAuthn or TOTP MFA. Short-lived access tokens; refresh-token rotation. |
+| Network zones | Public: edge + core-api. Private: DB, workers. **Restricted:** payments-gateway, the only component with provider credentials and egress (allowlisted). Service-to-service traffic uses mTLS. |
+| Back-office | A separate app and API, behind Cloudflare Access, Keycloak MFA and an IP allowlist. Ledger and audit are read-only. Actions call domain services. |
+| Maker-checker | Exception payouts, manual payouts, `UNKNOWN → retry`, beneficiary changes, limit changes and policy changes each need two different operators. The DB enforces `approved_by <> second_approved_by`. |
+| Limits and kill switch | Per-escrow, per-user daily, per-provider velocity and global liability limits, plus `payouts_paused`, which reconciliation can trip automatically |
+| Risk / AML | A rules engine in the `risk` module covers velocity, new-account large escrows, circular buyer↔seller patterns and structuring. Alerts go to a case queue, with reporting hooks for the Financial Intelligence Service. |
+| Beneficiary integrity | The payout destination is locked at acceptance. Changing it requires re-acceptance and a cooling-off delay. |
+| Secrets and PII | Vault holds dynamic DB credentials and transit-encrypts PII columns. Fayda IDs are hashed. No wallet PINs are ever stored. |
+| Webhooks | Verify the signature, store in the inbox, dedupe, and **confirm by status lookup** before posting |
+| Supply chain | Gradle dependency locking and verification metadata, Renovate, OWASP dependency-check, signed container images (cosign), SBOM |
+| AppSec | OWASP ASVS L2 as the baseline. An external penetration test before real money moves, then yearly. |
 
 ---
 
-## 7. Launch gates
+## 8. Launch gates
 
-| Gate | Pass condition | Owner |
-|---|---|---|
-| **G0 Legal** | Written opinion from Ethiopian counsel covering the activity classification under the NBE payment directives (including ONPS/10/2025), whether a licence or licensed partner is required, the PDPP data residency position, and KYC/AML obligations | Founder + counsel |
-| **G1 Custody** | A named legal entity holds the funds in an account that is permitted for third-party funds: aggregator balance, merchant wallet or bank escrow account | Founder |
-| **G2 Provider** | A signed agreement or written approval for the exact deposit and payout flows, with sandbox and production credentials, or Tier D formally accepted | Founder |
-| **G3 Technical** | Every test in §9 passes, a restore drill is done, and a kill-switch drill is done | Developer |
-| **G4 Operational** | Signed participant terms, a dispute SOP, an `UNKNOWN`-handling runbook, a support contact, and two trained operators | Founder |
+| Gate | Pass condition |
+|---|---|
+| **G0 Legal** | Written opinion from Ethiopian counsel covering the activity classification under the NBE payment directives (including ONPS/10/2025), the licence or licensed-partner route, PDPP data residency and KYC/AML obligations |
+| **G1 Custody** | A named legal entity holds the funds in an account that is permitted for third-party funds |
+| **G2 Provider** | A signed agreement for the exact deposit and payout flows, with sandbox and production credentials |
+| **G3 Technical** | §10 tests pass, load targets in §2 are met in staging, failover, restore and kill-switch drills pass, and the penetration test findings are closed |
+| **G4 Operational** | Terms, a dispute SOP, runbooks, on-call, and two trained operators |
 
-**No participant money moves before G0–G4.** The technical pilot (Phases 1–4) runs on the `SimulatedProvider`.
+**No participant money moves before G0–G4.**
 
 ---
 
-## 8. Phased implementation plan
+## 9. Phased implementation plan
 
-The plan assumes one developer working full-time. Business tracks (legal, provider) run in parallel from day 1.
+The plan assumes one developer at first and adding people from Phase 3. Legal and provider tracks run in parallel from day 1.
 
-### Phase 0: Discovery and setup (week 1)
+### Phase 0: Foundations (weeks 1–2)
 
 **Business track**
-- [ ] Book Ethiopian fintech counsel and send them the question list from G0.
-- [ ] Email Chapa, ArifPay and SantimPay with: escrow use case; hold funds; wallet and bank payouts; webhook signing; sandbox; fees; KYC requirements.
-- [ ] Apply on the Telebirr developer portal. Ask about B2C or disbursement eligibility.
-- [ ] Find out what hosting options are compliant (in-country vs. Oracle region).
+- [ ] Engage counsel on G0.
+- [ ] Contact Chapa, ArifPay, SantimPay and dLocal about holding funds, wallet payouts, webhook signing, rate limits, settlement accounts and fees.
+- [ ] Apply on the Telebirr developer portal and ask about B2C or disbursement.
+- [ ] Shortlist in-country hosting options with Kubernetes or VM HA.
 
 **Tech track**
-- [ ] Repo skeleton: `uv`, Django 5, Django Ninja, Procrastinate, `ruff`, `mypy` + django-stubs, `pytest`, `pytest-django`, `hypothesis`.
-- [ ] Docker Compose (`web`, `worker`, `postgres:16`, `caddy` or Cloudflare tunnel) with two DB roles: `app` (restricted) and `migrator` (owner).
-- [ ] CI pipeline: lint, typecheck, tests against real Postgres (no SQLite), `pip-audit`, and `manage.py check --deploy`.
-- [ ] ADR-001 (stack), ADR-002 (money as integer centimes), ADR-003 (provider port).
+- [ ] Gradle multi-project build in Kotlin: `app` plus module packages under Spring Modulith, ktlint, detekt, JUnit 5, Testcontainers (Postgres, Keycloak, Redpanda), jqwik (property tests), ArchUnit.
+- [ ] Flyway baseline: roles (`migrator` and `app`, with `REVOKE`s), `pg_partman`, UUIDv7 function.
+- [ ] Local stack in Docker Compose: Postgres, PgBouncer, Keycloak, Redis, Vault, Grafana/Loki/Tempo/Prometheus.
+- [ ] CI: build, test, Modulith verification, dependency-check, image build and sign, SBOM.
+- [ ] IaC skeleton (Terraform/Ansible), and Helm chart stubs for the single `core` image.
+- [ ] ADRs: stack, money representation, modular monolith and extraction triggers, outbox, provider port, partitioning and IDs.
 
-**Exit:** CI is green on an empty app and every vendor and counsel enquiry has been sent.
+**Exit:** CI is green on an empty modular app, with observability wired end to end.
 
-### Phase 1: Ledger and escrow core (weeks 2–3)
-
-Django apps:
+### Phase 1: Ledger and escrow core (weeks 3–5)
 
 ```
-escrow/
-  core/         # money type, ids, clock, errors
-  accounts/     # users, auth, OTP, roles
-  ledger/       # accounts, post(), balance(), invariants (SQL triggers in migrations)
-  agreements/   # create/accept/amend
-  escrows/      # state machine + transition services
-  audit/        # hash-chained audit_events
-  payments/     # intents, provider port, adapters, webhook inbox
-  recon/        # statement import, matching, exceptions, daily report
-  ops/          # admin site, maker-checker, system_flags, kill switch
-  notify/       # Telegram bot, SMS
+com.<org>.escrow
+  shared/        Money (value class), ids, clock, errors
+  identity/      user profile, Keycloak mapping, KYC level
+  agreements/    create/accept/amend, terms versioning, payout destination lock
+  escrow/        state machine, transition service, timers
+  ledger/        post(), balances (running + snapshot), invariants (SQL triggers)
+  audit/         per-entity hash chain, Merkle anchoring job
+  payments/      intents, provider port, router, adapters, webhook inbox
+  recon/         statement import, matching, exceptions, reports
+  risk/          rules, alerts, limits
+  notify/        Telegram, SMS, email
+  ops/           admin API, maker-checker, system flags, kill switch
 ```
 
-Tasks:
+- [ ] Build `Money`, the jOOQ codegen and the ledger `post()`, plus the DB triggers and constraints.
+- [ ] Implement both balance strategies (running vs. snapshot + delta), with a snapshot job.
+- [ ] Write the state machine plus `transition()`, with locking, the version check, audit and outbox in one transaction.
+- [ ] Add timers using `SKIP LOCKED`.
+- [ ] Add the per-entity audit chain and the Merkle anchor job.
+- [ ] Write property tests (jqwik): random event sequences keep every invariant, and Σ assets equals Σ liabilities plus equity.
 
-- [ ] Write the `Money` value object (int centimes plus currency), with no float anywhere. Add a lint rule that bans `float` in `ledger` and `payments`.
-- [ ] Write `ledger.post(txn_kind, escrow, lines)`. It validates the lines, inserts them atomically, and lets the deferred trigger enforce balance.
-- [ ] Add the DB migrations: the balance trigger, the `REVOKE`s, the unique constraints, and the `CHECK`s.
-- [ ] Build the state machine as a transition table plus `transition(escrow_id, event, actor)`, using `select_for_update` and the audit and outbox writes inside the same transaction.
-- [ ] Build agreements: both-party acceptance and a `terms_version` snapshot.
-- [ ] Add the hash-chained audit and the nightly verifier.
-- [ ] Write property tests (Hypothesis). For random sequences of events, every ledger transaction balances, no balance goes negative, and the sum of liabilities equals the sum of assets.
+**Exit:** the full lifecycle runs on `SimulatedProvider` with the invariants proven.
 
-**Exit:** the full lifecycle runs in tests with simulated deposits and payouts, and every invariant holds under property tests.
+### Phase 2: Payments orchestration (weeks 6–8)
 
-### Phase 2: Payment orchestration (weeks 4–5)
+- [ ] Write the provider port and capability model, and the router (capability → health → limits → cost).
+- [ ] Build `SimulatedProvider`, with latency, failure, timeout and *succeeded-but-timed-out* modes.
+- [ ] Build `ManualOperatorProvider` (Tier D).
+- [ ] Build the payout worker. It sets `SUBMITTED` before the call, maps every exception and timeout to `UNKNOWN`, and wraps provider calls in Resilience4j (circuit breaker, bulkhead, rate limiter).
+- [ ] Build the `UNKNOWN` resolver. It only looks up, never resubmits, and escalates.
+- [ ] Build the webhook inbox pipeline and API idempotency keys.
+- [ ] Add the Chapa and/or Telebirr adapters once sandbox credentials exist.
 
-- [ ] Define the provider port:
-  ```python
-  class PaymentProvider(Protocol):
-      capabilities: Capabilities                     # deposit_checkout, deposit_lookup, payout, payout_lookup, statement
-      def create_deposit(self, intent) -> DepositInstructions: ...
-      def verify_deposit(self, ref) -> ProviderResult: ...
-      def submit_payout(self, intent) -> ProviderResult: ...      # SUCCEEDED | FAILED | PENDING | UNKNOWN
-      def lookup(self, ref) -> ProviderResult: ...
-      def parse_webhook(self, headers, body) -> WebhookEvent: ...  # raises on bad signature
-  ```
-- [ ] Build `SimulatedProvider`, with configurable latency, failure, timeout and *succeeded-but-timed-out* modes.
-- [ ] Build `ManualOperatorProvider` (Tier D). `submit_payout` creates an operator task. The operator enters the provider reference and a screenshot hash, and a second operator approves.
-- [ ] Build the payout worker. It claims the intent with `SKIP LOCKED`, sets `SUBMITTED` *before* calling the provider, and maps every exception and timeout to `UNKNOWN`, never to `FAILED`.
-- [ ] Build the `UNKNOWN` resolver job. It polls `lookup()` with backoff and escalates to operators after N attempts. It **never resubmits**.
-- [ ] Build the webhook endpoint: verify, store in the inbox, dedupe, enqueue, confirm by lookup, then post.
-- [ ] Add API idempotency keys on every mutating endpoint.
-- [ ] Add a Chapa or Telebirr adapter **once sandbox credentials arrive**. Do not block the phase on it.
+**Exit:** the fault-injection suite passes.
 
-**Exit:** the fault-injection suite (§9) passes against `SimulatedProvider`.
+### Phase 3: Reconciliation, risk and back-office (weeks 9–11)
 
-### Phase 3: Reconciliation and operations (week 6)
+- [ ] Build statement import per settlement account, the matcher, the exceptions queue, and the daily report.
+- [ ] Add the global liability aggregate and the auto-pause.
+- [ ] Add the risk rules v1 and the alert queue.
+- [ ] Build the back-office React app: queues (`UNKNOWN`, deposit review, disputes, risk, exceptions), maker-checker and the kill switch.
 
-- [ ] Build the statement import (CSV/PDF from the provider or bank), keeping the file's SHA-256 for evidence.
-- [ ] Build the matcher, which handles exact match, mismatch, missing, duplicate and unallocated receipts and implements the rules table in the original plan.
-- [ ] Add the balance check `asset:provider` (statement) ≥ Σ open escrow liabilities. A failure auto-pauses payouts and alerts.
-- [ ] Send the daily report (email plus Telegram to operators): opening, deposits, payouts, refunds, fees, closing, outstanding liabilities, in-transit, exceptions.
-- [ ] Build the admin: queues for `UNKNOWN`, `DEPOSIT_REVIEW`, disputes and exceptions; maker-checker actions; the kill switch.
+**Exit:** a month of seeded simulated activity reconciles with zero unexplained differences.
 
-**Exit:** a seeded month of simulated activity reconciles to zero differences, and every injected discrepancy is caught.
+### Phase 4: Customer channels (weeks 12–14)
 
-### Phase 4: User-facing flows (week 7)
+- [ ] Build the Next.js PWA in Amharic and English: create, accept, fund, track, confirm, dispute.
+- [ ] Build the Telegram bot and Mini App: notifications and step-up confirmation for release.
+- [ ] Add generated OpenAPI clients, rate limiting and OTP throttling.
 
-- [ ] Build the mobile-first pages (Django + HTMX), in Amharic and English: create an agreement, accept it, see deposit instructions, track status, confirm delivery, open a dispute.
-- [ ] Build the Telegram bot: login, notifications at each transition, and a "confirm receipt" button with a step-up OTP.
-- [ ] Generate receipts with the provider reference for each deposit, payout and refund.
-- [ ] Add rate limiting (`django-ratelimit`), OTP throttling and account lockout.
+**Exit:** non-technical testers complete the main flow and the dispute flow on low-end Android phones.
 
-**Exit:** a non-technical tester completes the create → fund → deliver → release flow and the dispute → refund flow on a phone.
+### Phase 5: Scale and hardening (weeks 15–16, then gated)
 
-### Phase 5: Hardening and pilot readiness (week 8, then gated)
+- [ ] Deploy to a production-shaped staging environment (k3s or VMs with Patroni) with 2+ API nodes, 2+ workers, a sync standby and a replica.
+- [ ] Run **k6 load tests** to the §2 targets. Profile, then fix hot paths and lock waits (`pg_stat_statements`, `pg_locks`).
+- [ ] Chaos drills: kill the primary (failover within RTO), kill workers mid-payout, cut provider egress, wipe Redis.
+- [ ] Restore drill (PITR), kill-switch drill, external penetration test.
+- [ ] Write the runbooks and set up on-call alerts tied to SLOs.
+- [ ] Do an internal real-money dry run (≤100 ETB, your own funds) once G0–G2 pass.
+- [ ] Start the prototype pilot: 3–10 users with caps. Then ramp in cohorts (50 → 500 → 5,000), gated on reconciliation staying clean and manual-queue volume staying manageable.
 
-- [ ] Do a restore drill: rebuild from pgBackRest onto a fresh VM and confirm the ledger and audit chain verify.
-- [ ] Do a kill-switch drill, and a worker-crash drill run mid-payout.
-- [ ] Run a security pass: `check --deploy`, OWASP ASVS L2 checklist for auth and session, dependency audit, and a review of admin permissions.
-- [ ] Write the runbooks: the `UNKNOWN` payout, a deposit mismatch, a balance shortfall, a lost device or credential, and a compromised operator account.
-- [ ] Run the internal real-money dry run with **your own funds**, 3–5 transactions at ≤100 ETB, and only after G0–G2.
-- [ ] Start the pilot: 3–10 users, a 10,000 ETB per-escrow cap, daily reconciliation reviewed by a human, and a 4-week review point.
+**Exit:** G0–G4 are signed off.
 
-**Exit:** G0–G4 are all signed off.
-
-> Realistic timeline: the technical build takes about 8 weeks. Real money starts when G0–G2 clear, which may take longer than the build. Don't compress the gates to match the code.
+> Realistic timeline: about 16 weeks to a production-grade technical pilot with one developer, or about 10–12 with two. Real money depends on G0–G2, not on code.
 
 ---
 
-## 9. Test plan (required for G3)
+## 10. Test plan
 
 | Category | Cases |
 |---|---|
-| Ledger properties | Random event sequences keep every invariant in §4.3. Direct `UPDATE`/`DELETE` on ledger tables fails at the DB level. An unbalanced insert fails at commit. |
-| Concurrency | 50 parallel "release" calls on one escrow produce exactly 1 payout intent. A release racing a dispute leaves exactly one winner. Two workers produce no double-claim. |
-| Fault injection | The provider times out after succeeding, giving `UNKNOWN` and no resubmit. The worker is killed after `SUBMITTED` and before the response; it recovers to `UNKNOWN` and the lookup resolves it. The DB commit fails after provider success; the resolver posts the missing entries. |
-| Webhooks | Bad signature, a replay, out-of-order delivery, a webhook arriving before the intent commits, and a webhook that the lookup contradicts |
-| Deposits | Exact match, underpayment, overpayment, unknown sender, duplicate receipt, two buyers sending the same amount |
-| Reconciliation | Missing payout evidence, a statement short vs. liabilities (auto-pause), unallocated receipt |
-| Security | Admin without MFA is blocked. A single operator cannot complete a maker-checker action. Beneficiary change after acceptance is blocked. OTP brute-force is throttled. |
-| Recovery | Restore from backup; the audit chain verifies; outstanding jobs resume with no duplicates |
+| Ledger properties | Random event sequences keep every invariant. `UPDATE`/`DELETE` fails at the DB. An unbalanced transaction fails at commit. Snapshot + delta equals the full recomputation. |
+| Concurrency | 50 parallel releases on one escrow produce 1 intent. A release racing a dispute leaves one winner. N workers produce no double-claim. |
+| Fault injection | Provider success then timeout gives `UNKNOWN`, with no resubmit. The worker is killed after `SUBMITTED`, and the system recovers. The DB commit fails after provider success, and the resolver posts the missing entries. Outbox relay crash produces no lost and no duplicated effects. |
+| Webhooks | Bad signature, replay, out-of-order delivery, a webhook arriving before the intent commits, and a webhook the lookup contradicts |
+| Deposits | Exact match, under- and over-payment, unknown sender, duplicates, two buyers sending the same amount |
+| Reconciliation | Missing evidence, a statement shortfall (auto-pause), unallocated receipts |
+| Scale | Sustained and peak load to the §2 targets. Lock-wait and p99 budgets. Partition rollover under load. Replica lag stays within budget. |
+| Resilience | Primary failover, Redis loss, broker loss, provider outage (circuit opens, router fails over) |
+| Security | Operator without MFA is blocked. A single operator cannot complete maker-checker. Post-acceptance beneficiary change is blocked. OTP brute-force is throttled. Module-boundary violations fail CI. |
 
 ---
 
-## 10. Open questions to resolve in week 1
+## 11. Open questions for week 1
 
-1. Which entity will legally hold participant funds, and under which licence (yours, or a partner's)?
-2. Does any aggregator support **wallet** payouts (Telebirr / M-Pesa / CBE Birr), or only bank payouts?
-3. Can an aggregator balance or merchant wallet hold funds for days or weeks, or do they require prompt settlement?
-4. What are the data residency requirements under PDPP 1321/2024 and NBE rules? Is a non-Ethiopian cloud region acceptable?
-5. Which KYC tier is required for buyers and sellers at the pilot's limits? Is Fayda eKYC available to you?
-6. Who are the two operators for maker-checker?
+1. Which entity will legally hold participant funds, and under which licence?
+2. Which aggregators support **wallet** payouts, and what are their rate limits and per-account caps?
+3. Can aggregator balances or merchant wallets hold funds for weeks? Can you get multiple settlement accounts?
+4. What are the data residency requirements under PDPP 1321/2024 and NBE rules? Which in-country hosts offer HA Postgres or Kubernetes?
+5. What KYC tiers apply, and is Fayda eKYC available to you?
+6. What are the AML reporting obligations (Financial Intelligence Service) at your licence category?
 
 ---
 
@@ -362,8 +452,9 @@ Tasks:
 
 - Telebirr developer portal: https://developer.ethiotelecom.et/user/home
 - Chapa Transfers API (documented for bank accounts; ask Chapa about wallets): https://developer.chapa.co/docs/transfers
+- dLocal Ethiopia payouts (wallet transfers): https://docs.dlocal.com/docs/ethiopia-payouts-v3
 - NBE payment system directives: https://nbe.gov.et/directives/poyment-system/
 - NBE PSO licensing guide: https://nbe.gov.et/files/a-complete-guide-on-payment-system-operator-license-process/
-- Personal Data Protection Proclamation No. 1321/2024, analysis: https://cipit.org/?p=3121
+- PDPP No. 1321/2024, analysis: https://cipit.org/?p=3121
 - ArifPay NBE licence (news): https://www.thereporterethiopia.com/article/central-bank-grants-arifpay-first-fintech-license
-- dLocal Ethiopia payouts (wallet transfers): https://docs.dlocal.com/docs/ethiopia-payouts-v3
+- Spring Modulith (module verification, event publication registry): https://docs.spring.io/spring-modulith/reference/

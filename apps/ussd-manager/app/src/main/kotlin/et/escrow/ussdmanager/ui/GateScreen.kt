@@ -1,0 +1,53 @@
+package et.escrow.ussdmanager.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import et.escrow.ussdmanager.R
+import et.escrow.ussdmanager.integrity.GateDecision
+
+/** `null` means the gate has not produced a decision yet, which is treated exactly like a denial. */
+@Composable
+fun GateScreen(
+    decision: GateDecision?,
+    showFailureDetails: Boolean,
+) {
+    MaterialTheme {
+        Surface(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                when (decision) {
+                    null -> {
+                        CircularProgressIndicator()
+                        Text(stringResource(R.string.gate_checking))
+                    }
+                    is GateDecision.Denied -> {
+                        Text(stringResource(R.string.gate_denied_title), style = MaterialTheme.typography.headlineSmall)
+                        Text(stringResource(R.string.gate_denied_body))
+                        if (showFailureDetails) {
+                            Text(stringResource(R.string.gate_details_header), style = MaterialTheme.typography.titleSmall)
+                            decision.failures.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
+                        }
+                    }
+                    GateDecision.Allowed -> {
+                        Text(stringResource(R.string.gate_allowed_title), style = MaterialTheme.typography.headlineSmall)
+                        Text(stringResource(R.string.gate_allowed_body))
+                    }
+                }
+            }
+        }
+    }
+}

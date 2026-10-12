@@ -1,6 +1,7 @@
 # Ethiopia Escrow Platform: Architecture and Implementation Plan
 
 Status: draft v3 (supersedes v2, the pilot-sized Django plan)
+Prototype payment rail: a dedicated Android device. See [`DEVICE_GATEWAY_PLAN.md`](DEVICE_GATEWAY_PLAN.md).
 Target: a production platform built to scale nationally. The first release is a prototype for 3–10 users that runs on simulated money until the legal and provider gates pass. The prototype runs on the *same* architecture as production; only the deployment size differs.
 
 ---
@@ -182,7 +183,7 @@ Rank the options by how realistic and how safe they are, and pursue A and B in p
 | **B** | **Telebirr official merchant API** (C2B, B2C or disbursement under contract) | Merchant checkout with an order ID | B2C, if granted | Primary for Telebirr at scale (lower cost, no intermediary) |
 | **C** | **Bank escrow/trust account** with a partner bank | Transfer with a reference | Bank transfer | Long-term custody model |
 | **D** | **Operator-assisted manual payout** with maker-checker | — | Manual | Prototype fallback and break-glass. Does not scale; must not be on the main path. |
-| ~~E~~ | Unattended USSD or modem automation | — | — | **Rejected.** It doesn't scale and has no safe answer for PIN custody. |
+| **E** | **Dedicated Android device gateway** (our own Telebirr wallet; SMS for deposits, automated USSD for payouts) | SMS + balance check, unique-amount matching | USSD via the device agent | **Prototype/demo rail only.** It doesn't scale, and it is a hot wallet (holds the PIN). See `DEVICE_GATEWAY_PLAN.md`. Replaced by A or B after the demo. |
 
 **Deposit attribution:**
 
@@ -229,7 +230,7 @@ Every account is denominated in ETB, and all amounts are stored as integer centi
 | Account | Type | Balance strategy |
 |---|---|---|
 | `asset:provider:{provider}:{settlement_acct}` | Asset | Snapshot + delta (hot) |
-| `asset:in_transit:{provider}` | Asset | Snapshot + delta (hot) |
+| `clearing:payouts_in_flight:{provider}` | Clearing | Snapshot + delta (hot) |
 | `liability:escrow:{escrow_id}:buyer` | Liability | Running balance (per escrow) |
 | `liability:escrow:{escrow_id}:seller` | Liability | Running balance (per escrow) |
 | `liability:unallocated_receipts` | Liability | Snapshot + delta |
@@ -243,8 +244,8 @@ Example: a 5,000 ETB escrow with a 1% platform fee paid by the seller.
 | Deposit verified | asset:provider | liability:escrow:buyer | 5,000.00 |
 | Release authorised | liability:escrow:buyer | liability:escrow:seller | 4,950.00 |
 |  | liability:escrow:buyer | revenue:fees | 50.00 |
-| Payout submitted | liability:escrow:seller | asset:in_transit | 4,950.00 |
-| Payout confirmed | asset:in_transit | asset:provider | 4,950.00 |
+| Payout submitted | liability:escrow:seller | clearing:payouts_in_flight | 4,950.00 |
+| Payout confirmed | clearing:payouts_in_flight | asset:provider | 4,950.00 |
 | Provider charged a fee | expense:provider_fees | asset:provider | x |
 
 ### 5.3 Invariants enforced *in the database*

@@ -1,0 +1,274 @@
+# Prototype Payment Rail: Dedicated Android Device Gateway
+
+Status: draft v1. This is the payment rail for the **demo prototype**. It plugs into the engine in `IMPLEMENTATION_PLAN.md` as one more `PaymentProvider` adapter.
+
+## Goal
+
+Demonstrate a working escrow end to end with real Telebirr money and no third-party gateway:
+
+1. The buyer sends Telebirr to **our number**, which is a SIM in a dedicated Android phone.
+2. The phone detects the deposit and reports it to the backend, which marks the escrow **FUNDED**.
+3. The money sits in the phone's wallet while the deal runs.
+4. On release or refund, the backend sends a signed command to the phone. The phone pays the seller (or buyer) through Telebirr USSD and reports evidence back.
+
+Migrating to Chapa or the Telebirr API later means swapping this adapter. The escrow engine, ledger, state machine and UI stay unchanged.
+
+## Prototype ground rules
+
+These are non-negotiable for the demo.
+
+- **Participants:** only the team and known testers. No public users.
+- **Amounts:** small. Cap total funds held on the device, for example 20,000 ETB, and keep it below the wallet's KYC-tier limits.
+- **Telebirr may freeze a personal wallet** that shows commercial-looking patterns. Keep a second registered wallet and SIM ready so a demo can't be killed by one freeze.
+- **The phone is a hot wallet** because it holds the PIN. Physical security and a low balance are the main controls (§6).
+- Moving from demo to real customers still requires the legal gates (G0–G2) in the main plan.
+
+---
+
+## 1. Architecture
+
+```
+ Buyer's phone                              Seller's phone
+   │ Telebirr P2P transfer                      ▲ Telebirr P2P transfer
+   ▼                                            │
+┌──────────────────────── Escrow Device (Android, dedicated SIM) ───────────────────────┐
+│  SmsReceiver ──┐                                         ┌── UssdExecutor           │
+│  (Telebirr     │     Local journal (SQLite, WAL)         │   (AccessibilityService  │
+│   sender only) ├──►  every event & command persisted ◄───┤    drives *127# menus)   │
+│  BalanceProbe ─┘     BEFORE acting                       └── EvidenceCollector      │
+│                              │  ▲                           (debit SMS + balance)   │
+│                     DeviceAgent (foreground service)                                │
+│                 signs every request with Keystore key, verifies command signatures  │
+└──────────────────────────────┼──┼───────────────────────────────────────────────────┘
+                 outbound HTTPS│  │ long-poll for commands (device never listens on a port)
+                               ▼  │
+┌────────────────────── Backend (Spring Boot, from main plan) ──────────────────────────┐
+│ device-api ─► device_inbox (SMS, balances, results) ─► DeviceGatewayProvider adapter  │
+│ escrow engine · ledger · payout worker · UNKNOWN resolver · reconciliation · console  │
+└───────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Principles:
+
+- **The phone is dumb and careful.** It executes signed commands, collects evidence and reports. It makes no business decisions.
+- **The backend never trusts a single signal.** A deposit needs an SMS plus a matching balance increase. A payout needs a debit SMS or a matching balance decrease.
+- **One USSD session at a time.** Payouts are strictly sequential, roughly 1–2 per minute, which is fine for a demo. That throughput ceiling is one of the reasons to migrate later.
+
+---
+
+## 2. Deposit flow (money in)
+
+```
+1. Escrow → AWAITING_DEPOSIT. The buyer sees: "Send exactly 5,000.37 ETB to 09XXXXXXXX
+   from your registered number 09YYYYYYYY before 18:00."
+   (The unique centime suffix identifies the escrow. Telebirr P2P has no reliable reference field.)
+2. The buyer sends the money in their Telebirr app or *127#.
+3. The phone receives the Telebirr credit SMS.
+   SmsReceiver: drop it unless the sender ID is the official Telebirr sender → persist raw SMS to the journal
+   → POST /device/v1/events/sms (signed)
+4. The phone immediately runs a balance check (*127# → balance) → POST /device/v1/events/balance
+5. Backend: insert into device_inbox (dedupe on telebirr_txn_id) → parse →
+   match: amount == 5,000.37 AND sender MSISDN/name ≈ buyer AND inside the time window
+   AND balance_after − balance_before == amount (accounting for other events in between)
+6. All checks pass → standard engine transaction:
+   lock escrow, ledger Dr asset:device_wallet / Cr buyer-held, state → FUNDED, outbox event
+   Anything ambiguous → DEPOSIT_REVIEW in the operator console (a human matches it or orders a refund)
+```
+
+Safeguards:
+
+- **A missed SMS broadcast is caught:** the agent also re-reads the SMS inbox every few minutes, and the backend dedupes by Telebirr transaction ID.
+- **A spoofed SMS is caught:** a fake SMS has no matching balance increase, so it never funds an escrow.
+- **Wrong amount or unknown sender:** the money is credited to `liability:unallocated_receipts` and goes to manual review.
+
+---
+
+## 3. Payout flow (money out)
+
+```
+Backend (payout worker)                          Device
+1. TX A: intent SUBMITTED, state PAYOUT_IN_FLIGHT,
+   ledger Dr seller-owed / Cr payouts-in-flight      (commit first)
+2. Build command {id, PAYOUT, to=09ZZ…, amount=4950.00,
+   expires_at=+10min, nonce} and sign it with the backend key
+                         ── long-poll ──►  3. Verify the signature, expiry, nonce (unused), and local limits
+                                           4. Journal: STARTED  ← persisted BEFORE dialing
+                                           5. Balance check → balance_before
+                                           6. UssdExecutor: *127# → Send money → recipient →
+                                              amount → PIN → confirm; capture each screen (redacted)
+                                           7. Journal: USSD_DONE (+ final screen text)
+                                           8. EvidenceCollector: wait ≤ 5 min for the debit SMS
+                                              (txn ID, amount, recipient), then balance check → balance_after
+                         ◄── signed result ── 9. Report SUCCEEDED / FAILED / UNKNOWN + evidence
+10. SUCCEEDED → ledger Dr payouts-in-flight / Cr device_wallet (+ fee expense), state RELEASED,
+    receipt to both parties with the Telebirr txn ID
+    FAILED (definitive, e.g. "insufficient balance" or "invalid recipient" shown before the PIN step)
+      → reverse the entries, state → RELEASE_PENDING
+    UNKNOWN → PAYOUT_UNKNOWN → resolver (below)
+```
+
+### How the device classifies the result
+
+| Evidence | Result |
+|---|---|
+| Debit SMS matching amount and recipient, **or** balance dropped by exactly amount + fee with no other activity | **SUCCEEDED** |
+| USSD rejected the request *before the PIN was submitted* (bad number, low balance) | **FAILED**, safe to retry |
+| PIN submitted, then timeout, dropped session, crash, reboot, or no SMS and an unclear balance | **UNKNOWN** |
+| A USSD "success" screen with no SMS or balance confirmation | Pending only. Keep collecting evidence; this alone is never treated as success. |
+
+### UNKNOWN resolver
+
+The resolver never re-dials. It works through these steps in order:
+
+1. Keep watching for a late debit SMS for up to 30 minutes.
+2. Run a balance check and compare it with the expected balance computed from the journal.
+3. Still unclear → raise an operator alert. The operator checks the Telebirr transaction history on the device screen and records the finding. Any retry needs a second operator's approval.
+
+### Crash and reboot recovery on the device
+
+- On startup, the agent finds every journal entry in `STARTED` or `USSD_DONE` that has no reported result.
+- For each one it enters evidence-collection mode (step 8) and reports what it finds.
+- **It never re-executes a command.**
+- Command IDs are single-use: the device refuses any ID already in its journal.
+
+---
+
+## 4. Device agent (Android app, Kotlin)
+
+| Component | Implementation |
+|---|---|
+| `DeviceAgentService` | Foreground service, starts on boot, exempt from battery optimisation. Holds a wake lock during USSD sessions. |
+| `CommandClient` | OkHttp long-poll to `GET /device/v1/commands/next`. Every request is signed (Ed25519 key generated in Android Keystore at enrolment). The backend's public key is pinned for command verification, plus TLS certificate pinning. |
+| `SmsReceiver` | `SMS_RECEIVED` broadcast filtered to the Telebirr sender ID, with a periodic inbox re-scan (`READ_SMS`) |
+| `UssdExecutor` | **Primary:** `AccessibilityService` that reads the USSD dialog from the phone/dialer app and fills inputs and buttons step by step (the technique the former Hover SDK used). **Probe first:** `TelephonyManager.sendUssdRequest` works only for single-step codes such as balance checks. |
+| `MenuScript` | The Telebirr menu tree as **data** (JSON: expected prompt regex → input), downloaded from the backend and versioned. Any unexpected prompt aborts the session before the PIN step, or marks UNKNOWN after it. |
+| `Journal` | Room/SQLite with WAL. States: `RECEIVED → VERIFIED → STARTED → USSD_DONE → CONFIRMED → REPORTED`. |
+| `Heartbeat` | Every 30 s: battery, charging state, signal strength, SIM state, last balance, app and menu-script version, queue depth |
+| `PinVault` | PIN encrypted with a Keystore-backed key. It is decrypted only inside `UssdExecutor`, and never logged, sent or shown. |
+
+Device API (all requests signed and timestamped, nonces single-use):
+
+```
+GET  /device/v1/commands/next           → signed command or 204 after 30 s
+POST /device/v1/commands/{id}/ack       {state: VERIFIED|STARTED|USSD_DONE}
+POST /device/v1/commands/{id}/result    {status, telebirr_txn_id, balance_before, balance_after,
+                                          ussd_transcript_redacted, sms_raw}
+POST /device/v1/events/sms              {raw, sender, received_at, sim_slot}
+POST /device/v1/events/balance          {balance, observed_at, source: USSD|SMS}
+POST /device/v1/heartbeat               {…}
+```
+
+---
+
+## 5. Backend changes (small)
+
+- **`DeviceGatewayProvider`** implements the existing `PaymentProvider` port:
+  - `submit_payout` queues a device command.
+  - `lookup` returns the latest evidence collected for that command.
+  - deposits arrive through `device_inbox` instead of webhooks.
+- **New tables:**
+  - `devices`: id, public key, MSISDN, status, last heartbeat
+  - `device_commands`: id, type, payload, signature, state, expires_at, `UNIQUE(payment_intent_id)`
+  - `device_inbox`: SMS and balance events, `UNIQUE(device_id, telebirr_txn_id)`
+  - `device_balance_observations`
+- **Ledger account** `asset:device_wallet:{device_id}`.
+- **Continuous reconciliation:** every 15 minutes, and after every payout, compare the observed wallet balance with the ledger balance. A mismatch triggers an auto-pause and an alert.
+- **Limits:**
+  - maximum per payout
+  - maximum per day (stay under the Telebirr tier limit)
+  - maximum total held on the device
+  - device offline for more than 2 minutes → payouts paused, and buyers are told deposits may be delayed
+- **Operator console additions:**
+  - device health panel
+  - live journal view
+  - DEPOSIT_REVIEW and PAYOUT_UNKNOWN queues
+  - a "pause device" button
+
+---
+
+## 6. Device security (it is a hot wallet)
+
+- **Dedicated phone.** Factory reset, set the agent as **Device Owner** (`dpm set-device-owner`), and run in kiosk / lock-task mode. Only the dialer, SMS app and agent are allowed. No Google account, no Play Store, USB debugging off in demo mode.
+- **Device protection.** Screen lock, full-disk encryption (default on Android 10+), and a SIM PIN.
+- **Physical security.** Keep the phone in a locked location, always charging, with a power bank or UPS. Log every time the phone is physically accessed.
+- **Low balance.** Total held never exceeds the cap, so the worst-case loss is bounded.
+- **Device-side checks.** The phone verifies the signature, expiry and nonce on every command, and enforces its own per-payout and daily limits. A compromised backend endpoint therefore still can't drain the wallet beyond those limits.
+- **Two-person approval.** Payouts above a threshold need two operators before the backend signs the command.
+- **Rotation and revocation.** Rotate the backend signing key and the device key on any suspicion. Revoking a device key in the console stops it immediately.
+
+---
+
+## 7. Implementation plan (≈ 8 weeks to a working demo)
+
+### Week 1: Discovery on the real phone (do this first; it decides feasibility)
+
+- [ ] Choose the phone: Android 11–14, close to stock Android (Pixel or Samsung A series), dual SIM.
+- [ ] Register the Telebirr wallet at the highest available KYC level and note its daily and balance limits.
+- [ ] Manually record the full `*127#` menu tree for: balance, send money, transaction history. Note the prompts, timeouts and error texts.
+- [ ] Collect 10+ real samples each of the **credit SMS, debit SMS and balance SMS**. Redact and store them as parser test fixtures. Confirm the official sender ID and which fields appear (txn ID, sender name/phone, masked or not, balance).
+- [ ] Spike: can an AccessibilityService on this phone read the USSD dialog and enter text? Can `sendUssdRequest` run the balance check?
+- [ ] **Go/no-go:** if automated USSD fails on this phone, try a second model. If that fails too, use the semi-automatic fallback (§8).
+
+### Weeks 2–4: Backend core
+
+This follows Phases 0–1 of the main plan, trimmed for the demo:
+
+- [ ] ledger, state machine, timers, audit
+- [ ] provider port
+- [ ] `SimulatedProvider`
+
+### Weeks 2–5: Device agent (in parallel)
+
+- [ ] Enrolment and keys, signed long-poll client, heartbeat.
+- [ ] SMS receiver and parser (driven by the fixtures), balance probe.
+- [ ] Journal plus crash-recovery logic.
+- [ ] UssdExecutor driven by the `MenuScript` JSON.
+
+### Weeks 5–6: Integration
+
+- [ ] `DeviceGatewayProvider`, `device_inbox`, deposit matcher with unique amounts.
+- [ ] Payout command flow, evidence classification, UNKNOWN resolver.
+- [ ] Continuous balance reconciliation and auto-pause.
+- [ ] Minimal operator console: queues, device health, pause.
+
+### Weeks 7–8: UI, hardening, demo
+
+- [ ] Buyer/seller web UI (or Telegram bot) for create, deposit instructions, confirm and dispute.
+- [ ] **Pass criteria (from the original plan):**
+  - 30 consecutive balance-check sessions with no corrupted state
+  - 20 consecutive low-value payouts between team wallets
+  - pull power or network mid-payout 5 times with zero duplicate payouts
+  - every payout matched by a debit SMS or a balance delta
+  - no PIN in any log, payload or database
+- [ ] Rehearse the demo script.
+
+### Demo script
+
+1. Create a deal on screen.
+2. The buyer sends Telebirr to the escrow number, and the escrow flips to **FUNDED** within seconds.
+3. The seller marks delivered and the buyer confirms. The phone visibly runs the USSD payout, and the seller's phone receives the money with the Telebirr txn ID on the receipt.
+4. A dispute leads to a refund.
+5. **Safety demo:** turn on airplane mode mid-payout. The system shows `PAYOUT_UNKNOWN`, refuses to resend, and resolves from the late SMS or balance check once the phone reconnects.
+
+---
+
+## 8. Fallbacks if full automation fails on the device
+
+| Problem | Fallback |
+|---|---|
+| The USSD dialog can't be automated on any tested phone | **Semi-automatic:** the agent pre-fills the recipient and amount, an operator enters the PIN and taps confirm, and evidence collection stays automatic. The demo still shows the full engine. |
+| Android USSD is too unreliable | **GSM/LTE USB modem on a Linux box** using `AT+CUSD` for interactive USSD and `AT+CMGL` for SMS. Same device API and journal, headless and more deterministic. |
+| Wallet frozen | Switch to the standby wallet: re-enrol device 2 and move the remaining funds manually, recorded as a ledger transfer. |
+
+---
+
+## 9. Migration path after the demo
+
+| Step | Change | Engine impact |
+|---|---|---|
+| 1 | Partner with Chapa, ArifPay or Telebirr and add their adapter next to the device adapter | None. A new adapter is registered in the router. |
+| 2 | New deposits go to the gateway; the device handles only remaining payouts | Router config |
+| 3 | Payouts move to the gateway or bank API | Router config |
+| 4 | Retire the device and move any residual balance with a recorded transfer | One ledger transfer |
+
+That migration story is the pitch to partners: **the hard part (the escrow engine, ledger, safety and reconciliation) is built and proven, and the payment rail is a plug-in.**

@@ -28,7 +28,7 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 | 0.4 | `feat(ussd-manager): native app with fail-closed integrity gate` | ✅ robavelii/escrow#4 |
 | 0.5 | `security: remove default database credentials` | ✅ robavelii/escrow#5 |
 
-## Phase 1: Ledger and escrow core (backend)
+## Phase 1: Ledger and escrow core (backend) ✅
 
 | # | PR | Acceptance criteria | Status |
 |---|---|---|---|
@@ -37,13 +37,13 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 | 1.3 | `feat(audit): tamper-evident per-entity audit trail` | Append-only `audit_events` with a hash chain per entity, a verifier that detects edits, deletes and reordering, and an hourly Merkle root | ✅ robavelii/escrow#9 |
 | 1.4 | `feat(escrow): agreements and escrow state machine` | Agreement create/accept with a terms snapshot and a locked payout destination. A single `transition()` that runs in one transaction: lock, version check, ledger postings, audit event, outbox event. Illegal transitions are rejected. 50 concurrent releases produce 1 winner. | ✅ robavelii/escrow#10 |
 | 1.5 | `feat(escrow): deadline timers` | Deposit and inspection timers are stored as rows and claimed with `SKIP LOCKED`. A timer racing a dispute leaves exactly one outcome. | ✅ robavelii/escrow#11 |
-| 1.6 | `test(ledger): property-based invariant tests` | jqwik runs random event sequences. Every invariant in IMPLEMENTATION_PLAN §5.3 holds. | 🔨 next |
+| 1.6 | `test(ledger): property-based invariant tests` | jqwik runs random event sequences. Every invariant in IMPLEMENTATION_PLAN §5.3 holds. | ✅ robavelii/escrow#12 |
 
 ## Phase 2: Payment orchestration (backend)
 
 | # | PR | Acceptance criteria | Status |
 |---|---|---|---|
-| 2.1 | `feat(payments): payment intents, provider port, simulated provider` | A `PaymentProvider` port with capabilities. `SimulatedProvider` with success, failure, timeout and *succeeded-but-timed-out* modes. | ⬜ |
+| 2.1 | `feat(payments): payment intents, provider port, simulated provider` | A `PaymentProvider` port with capabilities. `SimulatedProvider` with success, failure, timeout and *succeeded-but-timed-out* modes. | 🔨 next |
 | 2.2 | `feat(payments): payout worker and UNKNOWN resolver` | `SUBMITTED` is committed before the provider call. Any timeout or error leads to `UNKNOWN`. The resolver only looks up and never resubmits. A crash after `SUBMITTED` recovers without a duplicate. | ⬜ |
 | 2.3 | `feat(payments): event inbox and API idempotency keys` | Deduplicated inbox for provider and device events. `Idempotency-Key` on every mutating endpoint. | ⬜ |
 | 2.4 | `feat(ops): limits, kill switch and maker-checker` | Per-escrow, daily and global limits. `payouts_paused` is checked inside the payout transaction. Two-person approval is enforced by the database. | ⬜ |

@@ -36,8 +36,8 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 | 1.2 | `feat(ledger): account balances with snapshots for high-volume accounts` | Per-escrow accounts keep a running balance under row lock. High-volume accounts compute snapshot + delta. A snapshot job runs. A test proves snapshot + delta equals a full recomputation. | ✅ robavelii/escrow#8 |
 | 1.3 | `feat(audit): tamper-evident per-entity audit trail` | Append-only `audit_events` with a hash chain per entity, a verifier that detects edits, deletes and reordering, and an hourly Merkle root | ✅ robavelii/escrow#9 |
 | 1.4 | `feat(escrow): agreements and escrow state machine` | Agreement create/accept with a terms snapshot and a locked payout destination. A single `transition()` that runs in one transaction: lock, version check, ledger postings, audit event, outbox event. Illegal transitions are rejected. 50 concurrent releases produce 1 winner. | ✅ robavelii/escrow#10 |
-| 1.5 | `feat(escrow): deadline timers` | Deposit and inspection timers are stored as rows and claimed with `SKIP LOCKED`. A timer racing a dispute leaves exactly one outcome. | 🔨 next |
-| 1.6 | `test(ledger): property-based invariant tests` | jqwik runs random event sequences. Every invariant in IMPLEMENTATION_PLAN §5.3 holds. | ⬜ |
+| 1.5 | `feat(escrow): deadline timers` | Deposit and inspection timers are stored as rows and claimed with `SKIP LOCKED`. A timer racing a dispute leaves exactly one outcome. | ✅ robavelii/escrow#11 |
+| 1.6 | `test(ledger): property-based invariant tests` | jqwik runs random event sequences. Every invariant in IMPLEMENTATION_PLAN §5.3 holds. | 🔨 next |
 
 ## Phase 2: Payment orchestration (backend)
 

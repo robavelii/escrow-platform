@@ -9,12 +9,15 @@ import et.escrow.ledger.LedgerService
 import et.escrow.ledger.Posting
 import et.escrow.shared.Ids
 import et.escrow.shared.Money
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.json.JsonMapper
 import java.sql.ResultSet
 import java.sql.Timestamp
+import java.time.Duration
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -31,6 +34,7 @@ class EscrowService(
     private val ledger: LedgerService,
     private val audit: AuditTrail,
     private val json: JsonMapper,
+    @param:Value("\${escrow.deposit-window:PT24H}") private val depositWindow: Duration,
 ) {
     @Transactional
     fun create(
@@ -259,6 +263,16 @@ class EscrowService(
                 .update()
         check(updated == 1) { "escrow ${escrow.id} changed concurrently despite the row lock" }
         val after = find(escrow.id)
+        when (to) {
+            EscrowState.AWAITING_DEPOSIT -> scheduleTimer(escrow.id, TimerKind.DEPOSIT_DEADLINE, Instant.now().plus(depositWindow))
+            EscrowState.DELIVERED ->
+                scheduleTimer(
+                    escrow.id,
+                    TimerKind.INSPECTION_DEADLINE,
+                    Instant.now().plus(Duration.ofHours(escrow.inspectionHours.toLong())),
+                )
+            else -> Unit
+        }
         audit.record(
             ENTITY,
             escrow.id.toString(),
@@ -271,8 +285,26 @@ class EscrowService(
         return after
     }
 
+    private fun scheduleTimer(
+        escrowId: UUID,
+        kind: TimerKind,
+        fireAt: Instant,
+    ) {
+        jdbc
+            .sql(
+                """
+                INSERT INTO escrow_timers (id, escrow_id, kind, fire_at) VALUES (:id, :escrow, :kind, :fireAt)
+                ON CONFLICT (escrow_id, kind) DO NOTHING
+                """.trimIndent(),
+            ).param("id", ids.next())
+            .param("escrow", escrowId)
+            .param("kind", kind.name)
+            .param("fireAt", Timestamp.from(fireAt))
+            .update()
+    }
+
     /** Takes the row lock that serialises every change to one escrow. Concurrent callers queue here. */
-    private fun lock(escrowId: UUID): EscrowView {
+    internal fun lock(escrowId: UUID): EscrowView {
         jdbc
             .sql("SELECT id FROM escrows WHERE id = :id FOR UPDATE")
             .param("id", escrowId)

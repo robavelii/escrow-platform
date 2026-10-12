@@ -18,30 +18,47 @@ class LedgerService(
     private val jdbc: JdbcClient,
     private val ids: Ids,
 ) {
-    /** Opens an account, or returns the existing one with the same code. A different type for an existing code is rejected. */
+    /**
+     * Opens an account, or returns the existing one with the same code. An existing code with a different type or
+     * balance strategy is rejected: both are fixed for the account's lifetime.
+     */
     @Transactional
     fun openAccount(
         code: AccountCode,
         type: AccountType,
+        balanceStrategy: BalanceStrategy,
     ): LedgerAccount {
         jdbc
-            .sql("INSERT INTO ledger_accounts (id, code, type) VALUES (:id, :code, :type) ON CONFLICT (code) DO NOTHING")
-            .param("id", ids.next())
+            .sql(
+                """
+                INSERT INTO ledger_accounts (id, code, type, balance_strategy) VALUES (:id, :code, :type, :strategy)
+                ON CONFLICT (code) DO NOTHING
+                """.trimIndent(),
+            ).param("id", ids.next())
             .param("code", code.value)
             .param("type", type.name)
+            .param("strategy", balanceStrategy.name)
             .update()
         val account = findAccount(code) ?: error("account $code missing after insert")
-        if (account.type != type) throw AccountTypeConflictException(code, account.type, type)
+        if (account.type != type || account.balanceStrategy != balanceStrategy) {
+            throw AccountConflictException(code, "${account.type}/${account.balanceStrategy}", "$type/$balanceStrategy")
+        }
         return account
     }
 
     @Transactional(readOnly = true)
     fun findAccount(code: AccountCode): LedgerAccount? =
         jdbc
-            .sql("SELECT id, code, type FROM ledger_accounts WHERE code = :code")
+            .sql("SELECT id, type, balance_strategy FROM ledger_accounts WHERE code = :code")
             .param("code", code.value)
-            .query { rs, _ -> LedgerAccount(rs.getObject("id", UUID::class.java), code, AccountType.valueOf(rs.getString("type"))) }
-            .optional()
+            .query { rs, _ ->
+                LedgerAccount(
+                    rs.getObject("id", UUID::class.java),
+                    code,
+                    AccountType.valueOf(rs.getString("type")),
+                    BalanceStrategy.valueOf(rs.getString("balance_strategy")),
+                )
+            }.optional()
             .orElse(null)
 
     /**
@@ -94,24 +111,119 @@ class LedgerService(
         return PostedTransaction(id, request.idempotencyKey, createdAt, replayed = false)
     }
 
-    /** Balance in the account's normal-side terms: positive means the account holds what its type says it holds. */
+    /**
+     * Balance in the account's normal-side terms: positive means the account holds what its type says it holds.
+     *
+     * Reads the maintained balance (running row, or snapshot + later entries); it never scans the full history.
+     */
     @Transactional(readOnly = true)
     fun balance(code: AccountCode): Money {
         val account = findAccount(code) ?: throw UnknownAccountException(listOf(code))
-        val debitMinusCredit =
-            jdbc
-                .sql(
-                    """
-                    SELECT coalesce(sum(CASE side WHEN 'DEBIT' THEN amount ELSE -amount END), 0)
-                    FROM ledger_entries WHERE account_id = :account
-                    """.trimIndent(),
-                ).param("account", account.id)
-                .query(BigDecimal::class.java)
-                .single()
-                .longValueExact()
-        val signed = if (account.type.normalSide == Side.DEBIT) debitMinusCredit else Math.negateExact(debitMinusCredit)
-        return Money.ofCentimes(signed)
+        return when (account.balanceStrategy) {
+            BalanceStrategy.RUNNING ->
+                Money.ofCentimes(
+                    jdbc
+                        .sql("SELECT balance FROM ledger_account_balances WHERE account_id = :account")
+                        .param("account", account.id)
+                        .query(Long::class.java)
+                        .optional()
+                        .orElse(0L),
+                )
+            BalanceStrategy.SNAPSHOT -> normalSide(account, snapshotDebitMinusCredit(account.id))
+        }
     }
+
+    /**
+     * Records a snapshot for every SNAPSHOT account that has entries since its last one.
+     *
+     * Takes a SHARE lock on `ledger_entries` for the duration: it waits for in-flight postings to commit and holds
+     * new ones briefly, so every entry up to the recorded sequence is committed and none can appear below it later.
+     * Gives up after [lockTimeoutMillis] rather than stall postings; the next run catches up. Returns accounts snapshotted.
+     */
+    @Transactional
+    fun snapshotBalances(lockTimeoutMillis: Long = 2_000): Int {
+        jdbc
+            .sql("SELECT set_config('lock_timeout', :timeout, true)")
+            .param("timeout", "${lockTimeoutMillis}ms")
+            .query()
+            .singleValue()
+        jdbc.sql("LOCK TABLE ledger_entries IN SHARE MODE").update()
+        val through =
+            jdbc
+                .sql("SELECT coalesce(max(seq), 0) FROM ledger_entries")
+                .query(Long::class.java)
+                .single()
+        if (through == 0L) return 0
+        return jdbc
+            .sql(
+                """
+                INSERT INTO ledger_balance_snapshots (account_id, through_seq, debit_minus_credit)
+                SELECT a.id, :through, coalesce(prev.debit_minus_credit, 0) + sum(CASE e.side WHEN 'DEBIT' THEN e.amount ELSE -e.amount END)
+                FROM ledger_accounts a
+                LEFT JOIN LATERAL (
+                    SELECT s.through_seq, s.debit_minus_credit FROM ledger_balance_snapshots s
+                    WHERE s.account_id = a.id ORDER BY s.through_seq DESC LIMIT 1
+                ) prev ON true
+                JOIN ledger_entries e ON e.account_id = a.id AND e.seq > coalesce(prev.through_seq, 0) AND e.seq <= :through
+                WHERE a.balance_strategy = 'SNAPSHOT'
+                GROUP BY a.id, prev.debit_minus_credit
+                """.trimIndent(),
+            ).param("through", through)
+            .update()
+    }
+
+    /**
+     * Recomputes every account's balance from its full entry history and reports any that disagree with the
+     * maintained balance. An empty list is the expected result; anything else is a ledger defect.
+     */
+    @Transactional(readOnly = true)
+    fun auditBalances(): List<BalanceMismatch> =
+        jdbc
+            .sql("SELECT id, code, type, balance_strategy FROM ledger_accounts ORDER BY code")
+            .query { rs, _ ->
+                LedgerAccount(
+                    rs.getObject("id", UUID::class.java),
+                    AccountCode(rs.getString("code")),
+                    AccountType.valueOf(rs.getString("type")),
+                    BalanceStrategy.valueOf(rs.getString("balance_strategy")),
+                )
+            }.list()
+            .mapNotNull { account ->
+                val maintained = balance(account.code)
+                val recomputed = normalSide(account, fullDebitMinusCredit(account.id))
+                if (maintained == recomputed) null else BalanceMismatch(account.code, maintained, recomputed)
+            }
+
+    private fun snapshotDebitMinusCredit(account: UUID): Long =
+        jdbc
+            .sql(
+                """
+                WITH latest AS (
+                    SELECT through_seq, debit_minus_credit FROM ledger_balance_snapshots
+                    WHERE account_id = :account ORDER BY through_seq DESC LIMIT 1
+                )
+                SELECT coalesce((SELECT debit_minus_credit FROM latest), 0)
+                     + coalesce((SELECT sum(CASE side WHEN 'DEBIT' THEN amount ELSE -amount END) FROM ledger_entries
+                                 WHERE account_id = :account AND seq > coalesce((SELECT through_seq FROM latest), 0)), 0)
+                """.trimIndent(),
+            ).param("account", account)
+            .query(BigDecimal::class.java)
+            .single()
+            .longValueExact()
+
+    private fun fullDebitMinusCredit(account: UUID): Long =
+        jdbc
+            .sql(
+                "SELECT coalesce(sum(CASE side WHEN 'DEBIT' THEN amount ELSE -amount END), 0) FROM ledger_entries WHERE account_id = :account",
+            ).param("account", account)
+            .query(BigDecimal::class.java)
+            .single()
+            .longValueExact()
+
+    private fun normalSide(
+        account: LedgerAccount,
+        debitMinusCredit: Long,
+    ): Money = Money.ofCentimes(if (account.type.normalSide == Side.DEBIT) debitMinusCredit else Math.negateExact(debitMinusCredit))
 
     private fun resolveAccounts(codes: Set<AccountCode>): Map<AccountCode, UUID> {
         val found =

@@ -135,6 +135,30 @@ The resolver never re-dials. It works through these steps in order:
 
 ## 4. Telebirr USSD Manager (internal Android app, Kotlin)
 
+### Build stack: fully native, no cross-platform layer
+
+**Use Kotlin and the Android SDK only. No Flutter, React Native or any WebView-based UI.** There are two reasons:
+
+- Everything this app does is a native Android API: AccessibilityService, SMS receivers, the Keystore, foreground services, telephony and device policy. A cross-platform framework would still need native plugins for all of it.
+- A cross-platform framework adds a second runtime, a JS or Dart bridge, and third-party plugins that all sit next to the PIN.
+
+| Concern | Choice |
+|---|---|
+| Language / UI | Kotlin, Jetpack Compose. `minSdk 29` (Android 10), `targetSdk` current. |
+| Persistence | Room (SQLite, WAL) for the journal; SQLCipher with a Keystore-wrapped key for at-rest encryption |
+| Networking | OkHttp. A `network_security_config` blocks cleartext and pins the backend certificate (with a backup pin). |
+| Keys and secrets | Android Keystore, **StrongBox** where the hardware supports it. A non-exportable Ed25519/ECDSA device key. The PIN is wrapped with an AES-GCM key that requires recent user authentication (`setUserAuthenticationParameters`) or an unlocked device. |
+| Device attestation | **Android Key Attestation** at enrolment. The backend verifies the certificate chain, a hardware-backed key, a locked bootloader (`verifiedBootState = VERIFIED`) and the app signing certificate digest. Enrolment is refused otherwise. |
+| App lock | `BiometricPrompt` (strong biometric or device credential) to open the UI |
+| Screen protection | `FLAG_SECURE` on every window, which blocks screenshots, screen recording and display in the recents view |
+| Manifest hardening | `allowBackup=false`, `dataExtractionRules` excluding everything, `debuggable=false`, minimal exported components (only the accessibility service and SMS receiver, each permission-guarded) |
+| Integrity checks | Runtime root and hook checks (su binaries, Magisk, Frida/Xposed artifacts, debugger attached), plus signature self-check. Any failure → refuse commands and report. |
+| Build | R8 minify and obfuscation; release APK signed with an offline key (APK Signature Scheme v3); Gradle dependency verification; reproducible build in CI |
+| Dependencies | **AndroidX, OkHttp, Room and SQLCipher only.** No analytics, ads, Firebase or crash SDKs. Crash reports go to our own backend, redacted. |
+| Distribution | Sideloaded internal APK, never on the Play Store. Updates come only as backend-announced versions verified against our signing certificate. |
+
+### Components
+
 | Component | Implementation |
 |---|---|
 | `DeviceAgentService` | Foreground service, starts on boot, exempt from battery optimisation. Holds a wake lock during USSD sessions. |

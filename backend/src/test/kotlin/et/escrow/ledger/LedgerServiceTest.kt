@@ -33,11 +33,11 @@ class LedgerServiceTest
         private val inFlight = AccountCode("clearing:payouts_in_flight:$scope")
 
         private fun openAll() {
-            ledger.openAccount(cash, AccountType.ASSET)
-            ledger.openAccount(buyerHeld, AccountType.LIABILITY)
-            ledger.openAccount(sellerOwed, AccountType.LIABILITY)
-            ledger.openAccount(fees, AccountType.REVENUE)
-            ledger.openAccount(inFlight, AccountType.CLEARING)
+            ledger.openAccount(cash, AccountType.ASSET, BalanceStrategy.SNAPSHOT)
+            ledger.openAccount(buyerHeld, AccountType.LIABILITY, BalanceStrategy.RUNNING)
+            ledger.openAccount(sellerOwed, AccountType.LIABILITY, BalanceStrategy.RUNNING)
+            ledger.openAccount(fees, AccountType.REVENUE, BalanceStrategy.SNAPSHOT)
+            ledger.openAccount(inFlight, AccountType.CLEARING, BalanceStrategy.SNAPSHOT)
         }
 
         private fun key(name: String) = "$scope-$name"
@@ -105,7 +105,7 @@ class LedgerServiceTest
 
         @Test
         fun `rejects postings to unknown accounts and records nothing`() {
-            ledger.openAccount(cash, AccountType.ASSET)
+            ledger.openAccount(cash, AccountType.ASSET, BalanceStrategy.SNAPSHOT)
             val request =
                 JournalRequest(
                     key("unknown"),
@@ -190,9 +190,10 @@ class LedgerServiceTest
         }
 
         @Test
-        fun `opening an account is idempotent but its type cannot change`() {
-            val first = ledger.openAccount(cash, AccountType.ASSET)
-            assertEquals(first, ledger.openAccount(cash, AccountType.ASSET))
-            assertFailsWith<AccountTypeConflictException> { ledger.openAccount(cash, AccountType.LIABILITY) }
+        fun `opening an account is idempotent but its type and balance strategy cannot change`() {
+            val first = ledger.openAccount(cash, AccountType.ASSET, BalanceStrategy.SNAPSHOT)
+            assertEquals(first, ledger.openAccount(cash, AccountType.ASSET, BalanceStrategy.SNAPSHOT))
+            assertFailsWith<AccountConflictException> { ledger.openAccount(cash, AccountType.LIABILITY, BalanceStrategy.SNAPSHOT) }
+            assertFailsWith<AccountConflictException> { ledger.openAccount(cash, AccountType.ASSET, BalanceStrategy.RUNNING) }
         }
     }

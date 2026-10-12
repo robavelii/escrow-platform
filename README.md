@@ -14,6 +14,7 @@ Escrow platform for Ethiopia: a double-entry ledger and escrow state machine wit
 ## Quick start
 
 ```bash
+cp infra/.env.example infra/.env                   # then set a local POSTGRES_PASSWORD
 docker compose -f infra/docker-compose.yml up -d   # PostgreSQL for local development
 ```
 

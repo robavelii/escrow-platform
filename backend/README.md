@@ -28,3 +28,4 @@ Database credentials have no defaults anywhere in the code. Tests do not need th
 | Module | Responsibility |
 |---|---|
 | `shared` | Money (integer centimes) and identifier types used by every module |
+| `ledger` | Double-entry ledger. The only writer of `ledger_*` tables; the database enforces balance and append-only rules on its own |

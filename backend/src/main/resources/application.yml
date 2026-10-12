@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: escrow-backend
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/escrow}
+    username: ${DB_USER:escrow_migrator}
+    password: ${DB_PASSWORD:escrow_migrator_dev}
+  flyway:
+    locations: classpath:db/migration
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  error:
+    include-stacktrace: never
+    include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true

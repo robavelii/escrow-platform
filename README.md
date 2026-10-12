@@ -20,4 +20,4 @@ docker compose -f infra/docker-compose.yml up -d   # PostgreSQL for local develo
 
 Module-specific instructions live in each module's README.
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) for branch naming, commit conventions and the PR workflow.
+Build order and status: [`docs/ROADMAP.md`](docs/ROADMAP.md). See [`CONTRIBUTING.md`](CONTRIBUTING.md) for branch naming, commit conventions and the PR workflow.

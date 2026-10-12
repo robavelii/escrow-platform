@@ -148,7 +148,7 @@ The resolver never re-dials. It works through these steps in order:
 | Persistence | Room (SQLite, WAL) for the journal; SQLCipher with a Keystore-wrapped key for at-rest encryption |
 | Networking | OkHttp. A `network_security_config` blocks cleartext and pins the backend certificate (with a backup pin). |
 | Keys and secrets | Android Keystore, **StrongBox** where the hardware supports it. A non-exportable Ed25519/ECDSA device key. The PIN is wrapped with an AES-GCM key that requires recent user authentication (`setUserAuthenticationParameters`) or an unlocked device. |
-| Device attestation | **Android Key Attestation** at enrolment. The backend verifies the certificate chain, a hardware-backed key, a locked bootloader (`verifiedBootState = VERIFIED`) and the app signing certificate digest. Enrolment is refused otherwise. |
+| Device attestation | **Android Key Attestation** at enrolment **and on every launch** (see *Boot integrity gate* below). The backend verifies the certificate chain, a hardware-backed key, a locked bootloader (`deviceLocked = true`, `verifiedBootState = VERIFIED`) and the app signing certificate digest. Enrolment is refused otherwise. |
 | App lock | `BiometricPrompt` (strong biometric or device credential) to open the UI |
 | Screen protection | `FLAG_SECURE` on every window, which blocks screenshots, screen recording and display in the recents view |
 | Manifest hardening | `allowBackup=false`, `dataExtractionRules` excluding everything, `debuggable=false`, minimal exported components (only the accessibility service and SMS receiver, each permission-guarded) |
@@ -156,6 +156,52 @@ The resolver never re-dials. It works through these steps in order:
 | Build | R8 minify and obfuscation; release APK signed with an offline key (APK Signature Scheme v3); Gradle dependency verification; reproducible build in CI |
 | Dependencies | **AndroidX, OkHttp, Room and SQLCipher only.** No analytics, ads, Firebase or crash SDKs. Crash reports go to our own backend, redacted. |
 | Distribution | Sideloaded internal APK, never on the Play Store. Updates come only as backend-announced versions verified against our signing certificate. |
+
+### Boot integrity gate: checked on every launch, fails closed
+
+The bootloader on the target phone is locked. The app proves that again **every time it starts**, and **denies all access** whenever it can't.
+
+**When it runs**
+- on cold start
+- on every return to the foreground
+- immediately before every command is executed
+- every 15 minutes while the app is running
+
+**Stage 1: local check.** No network is needed. All of these must pass before any UI beyond the "Access denied" screen is shown:
+
+1. The app generates a fresh hardware-backed attestation key, using a random local challenge.
+2. It parses the attestation extension (OID `1.3.6.1.4.1.11129.2.1.17`). It requires:
+   - `RootOfTrust.deviceLocked == true`
+   - `verifiedBootState == Verified`
+   - `attestationSecurityLevel` of TEE or StrongBox, not Software
+3. System properties must agree. These alone can be spoofed, so they are a supporting signal only:
+   - `ro.boot.verifiedbootstate == green`
+   - `ro.boot.flash.locked == 1`
+   - `ro.boot.vbmeta.device_state == locked`
+4. No root or hook indicators, no debugger attached, the app is not debuggable, and the APK signing certificate matches the pinned digest.
+
+**Stage 2: remote check.** This is required before any money command.
+
+1. The app asks the backend for a nonce and generates a new attestation key with that nonce as the challenge.
+2. It sends the full certificate chain to the backend.
+3. The backend:
+   - verifies the chain up to Google's attestation root
+   - checks Google's attestation revocation list
+   - checks the nonce, `deviceLocked`, `verifiedBootState`, the security level, the app package name and the signing digest
+   - checks the OS patch level against a minimum
+4. If everything passes, the backend issues a signed **integrity ticket** valid for 15 minutes.
+5. The backend issues no commands to a device that lacks a valid ticket. The app also refuses to execute a command without one.
+
+**Fail-closed rules**
+- Any exception, missing extension, parse error, timeout, or "unknown" result counts as a **failure**. There is no "allow on error" path.
+- On failure the app locks to the "Access denied" screen and wipes its in-memory secrets. The PIN vault key is never unwrapped. It sends a `DEVICE_INTEGRITY_FAILED` event when it has a network connection, and the backend marks the device `QUARANTINED`.
+- Leaving quarantine needs an operator action in the console **plus** a fresh passing attestation.
+- Without a network connection, Stage 1 can still pass, but no command can execute because there is no ticket.
+
+**Tests**
+- Unit tests for the attestation parser, using recorded certificate chains: locked/verified, unlocked, software-level, and malformed.
+- A test showing the gate denies access on every injected failure.
+- Backend tests for chain verification and the replay of an old nonce.
 
 ### Components
 

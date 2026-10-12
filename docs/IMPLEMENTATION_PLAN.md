@@ -99,16 +99,16 @@ Alternatives:
 | Layer | Choice | Why |
 |---|---|---|
 | Core API | Kotlin, Spring Boot 3, Spring Modulith, jOOQ, Flyway | See above |
-| Database | PostgreSQL 16, with HA via Patroni (VMs) or CloudNativePG (Kubernetes) and PgBouncer | Single source of truth. Partitioned. Shard-ready. |
+| Database | PostgreSQL 17, with HA via Patroni (VMs) or CloudNativePG (Kubernetes) and PgBouncer | Single source of truth. Partitioned. Shard-ready. |
 | Async | Transactional outbox in Postgres, using the Spring Modulith event publication registry. **Phase 1:** db-scheduler workers on Postgres. **Scale step:** relay the outbox to **Redpanda/Kafka** when consumers or volume require it. | Exactly-once *effects* through idempotent consumers. Postgres remains the record. |
 | Cache / rate limiting | Redis (Valkey), **non-authoritative only**: rate limits, OTP throttling, idempotency fast-path | Losing Redis must never lose money state |
 | Identity | **Keycloak**: OIDC for the web app, mobile app, Telegram and back-office, with MFA for operators. Spring Security acts as the resource server. | One identity system for every client and partner API. Self-hostable in-country. |
 | Secrets / keys | HashiCorp Vault (or OpenBao): dynamic DB credentials, transit encryption for PII, provider keys | Rotation and audit at scale |
 | Customer web | Next.js (PWA, Amharic and English) | SEO, reuse for a Telegram Mini App |
 | Telegram | Bot plus Mini App | Primary channel for P2P commerce in Ethiopia |
-| Mobile (later) | Flutter | One codebase, works well on the low-end Android devices common in the market |
+| Mobile (later) | **Native only:** Android in Kotlin + Jetpack Compose, iOS in Swift + SwiftUI. No Flutter or React Native. | Direct access to platform security: Android Keystore/StrongBox and Play Integrity / Key Attestation; iOS Keychain, Secure Enclave and App Attest. No bridge runtime or third-party plugin layer next to auth tokens. Shared logic stays on the backend; the two apps share only the OpenAPI contract. |
 | Back-office | A separate React app (Refine), behind Cloudflare Access + Keycloak MFA, calling a separate `admin` API | Isolated blast radius from the customer API |
-| API contracts | OpenAPI-first, with generated TypeScript and Dart clients | Keeps clients in sync |
+| API contracts | OpenAPI-first, with generated TypeScript, Kotlin and Swift clients | Keeps clients in sync |
 | Observability | OpenTelemetry → Prometheus, Grafana, Loki, Tempo; Sentry (self-hosted) | Traces across API, worker and provider |
 | Deploy | Containers. **Prototype:** Docker Compose on 2 VMs. **Production:** Kubernetes (k3s or managed, in-country) with Helm and Argo CD. Terraform/Ansible from day 1. | The same images run at every stage, so no rework is needed |
 | Edge | Cloudflare (WAF, DDoS, Access). **Confirm** that this is compatible with the data residency rules. | |
@@ -125,7 +125,7 @@ Alternatives:
                Cloudflare (WAF, Access)
                         │
       ┌─────────────────┼──────────────────────┐
-  Next.js / Mini App   Flutter (later)    Back-office (React)
+  Next.js / Mini App   Android (Kotlin) · iOS (Swift)   Back-office (React)
       └───────┬─────────┴──────────┬───────────┘
               │ OIDC (Keycloak)    │
       ┌───────▼────────┐   ┌───────▼────────┐

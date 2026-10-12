@@ -1,0 +1,22 @@
+# Escrow
+
+Escrow platform for Ethiopia: a double-entry ledger and escrow state machine with pluggable payment rails. The first rail is an internal Telebirr USSD Manager app on a dedicated Android device.
+
+## Repository layout
+
+| Path | What |
+|---|---|
+| `backend/` | Core API and workers (Kotlin, Spring Boot, Spring Modulith, PostgreSQL) |
+| `apps/ussd-manager/` | Internal Telebirr USSD Manager (native Android, Kotlin) |
+| `infra/` | Local development stack (Docker Compose) |
+| `docs/` | Architecture and implementation plans |
+
+## Quick start
+
+```bash
+docker compose -f infra/docker-compose.yml up -d   # PostgreSQL for local development
+```
+
+Module-specific instructions live in each module's README.
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for branch naming, commit conventions and the PR workflow.

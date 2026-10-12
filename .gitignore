@@ -1,0 +1,27 @@
+# OS / editors
+.DS_Store
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# Gradle / Kotlin / Java
+.gradle/
+build/
+out/
+.kotlin/
+local.properties
+*.hprof
+
+# Android
+captures/
+*.apk
+*.aab
+*.keystore
+*.jks
+release-signing.properties
+
+# Secrets
+.env
+.env.*
+!.env.example

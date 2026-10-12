@@ -1,0 +1,29 @@
+name: PR hygiene
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  branch-and-title:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check branch name
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          if [[ ! "$BRANCH" =~ ^(feat|fix|chore|ci|docs|refactor|test|perf|security|dependabot)/[a-z0-9._/-]+$ ]]; then
+            echo "::error::Branch '$BRANCH' must match <type>/<kebab-description> (see CONTRIBUTING.md)"
+            exit 1
+          fi
+      - name: Check PR title (Conventional Commits)
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if [[ ! "$TITLE" =~ ^(feat|fix|chore|ci|docs|refactor|test|perf|security|build|revert)(\([a-z0-9-]+\))?!?:\ .+ ]]; then
+            echo "::error::PR title '$TITLE' must follow Conventional Commits, e.g. 'feat(ledger): add posting service'"
+            exit 1
+          fi

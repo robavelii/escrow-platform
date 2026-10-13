@@ -9,6 +9,13 @@ plugins {
 val expectedSigningCertSha256: String =
     providers.gradleProperty("ussdManager.signingCertSha256").orElse("").get()
 
+// The device API: base URL, SHA-256 SPKI pins of the backend's TLS keys (comma-separated, at least two), and the
+// backend's command-signing public key (base64 SPKI). No defaults: without them the app talks to nothing and
+// executes nothing.
+val deviceApiBaseUrl: String = providers.gradleProperty("ussdManager.apiBaseUrl").orElse("").get()
+val deviceApiPins: String = providers.gradleProperty("ussdManager.apiPins").orElse("").get()
+val commandPublicKey: String = providers.gradleProperty("ussdManager.commandPublicKey").orElse("").get()
+
 android {
     namespace = "et.escrow.ussdmanager"
     compileSdk = 37
@@ -20,6 +27,9 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("String", "EXPECTED_SIGNING_CERT_SHA256", "\"$expectedSigningCertSha256\"")
+        buildConfigField("String", "DEVICE_API_BASE_URL", "\"$deviceApiBaseUrl\"")
+        buildConfigField("String", "DEVICE_API_PINS", "\"$deviceApiPins\"")
+        buildConfigField("String", "COMMAND_PUBLIC_KEY", "\"$commandPublicKey\"")
     }
 
     buildTypes {
@@ -66,5 +76,11 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
 
+    implementation(libs.okhttp)
+
     testImplementation(libs.kotlin.test.junit)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.okhttp.tls)
+    // Android ships org.json in the framework; local unit tests need a real implementation of the same API.
+    testImplementation(libs.org.json)
 }

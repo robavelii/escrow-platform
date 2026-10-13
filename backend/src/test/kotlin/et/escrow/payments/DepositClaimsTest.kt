@@ -9,6 +9,9 @@ import et.escrow.escrow.NewAgreement
 import et.escrow.escrow.Party
 import et.escrow.ledger.AccountCode
 import et.escrow.ledger.LedgerService
+import et.escrow.ops.Approvals
+import et.escrow.ops.SystemFlag
+import et.escrow.ops.SystemFlags
 import et.escrow.shared.Ids
 import et.escrow.shared.Money
 import org.junit.jupiter.api.Test
@@ -84,6 +87,8 @@ class ScriptedVerifierConfiguration {
         "payments.telebirr.wallet-id=test",
         "payments.telebirr.wallet-msisdn=251900000000",
         "payments.telebirr.wallet-name=Test Escrow Wallet",
+        // The wallet is configured here, so the reconciliation job would find it unobserved and pause everything.
+        "recon.enabled=false",
     ],
 )
 @Import(TestcontainersConfiguration::class, ScriptedVerifierConfiguration::class)
@@ -96,6 +101,8 @@ class DepositClaimsTest
         private val ledger: LedgerService,
         private val jdbc: JdbcClient,
         private val tx: TransactionTemplate,
+        private val flags: SystemFlags,
+        private val approvals: Approvals,
     ) {
         private val tag = Ids.newId().toString().takeLast(12)
         private val buyer = "user:buyer-$tag"
@@ -317,6 +324,30 @@ class DepositClaimsTest
             claims.processDue()
             assertEquals("above_verify_only_cap", claims.find(id).decision)
             assertEquals(EscrowState.DEPOSIT_REVIEW, escrows.find(escrow.id).state)
+        }
+
+        @Test
+        fun `while reconciliation has verify-only funding paused, a verified reference needs an operator`() {
+            flags.makeSafe(SystemFlag.VERIFY_ONLY_FUNDING_PAUSED, "system:wallet-reconciliation", "wallet short")
+            try {
+                val escrow = awaiting()
+                val reference = reference()
+                verifier.script(reference, receipt())
+                val id = submit(escrow, reference).claimId!!
+                claims.processDue()
+                assertEquals("verify_only_paused", claims.find(id).decision)
+                assertEquals(EscrowState.DEPOSIT_REVIEW, escrows.find(escrow.id).state)
+                assertEquals(0, deposits(escrow.id))
+            } finally {
+                val request =
+                    approvals.request(
+                        "SET_FLAG",
+                        mapOf("key" to "verify_only_funding_paused", "enabled" to false),
+                        "test",
+                        "user:operator-maker",
+                    )
+                approvals.approve(request.id, "user:operator-checker")
+            }
         }
 
         @Test

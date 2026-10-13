@@ -75,6 +75,8 @@ Principles:
    Anything ambiguous → DEPOSIT_REVIEW in the operator console (a human matches it or orders a refund)
 ```
 
+**Alternative path: deposit-by-reference.** The buyer can instead paste the Telebirr transaction number. The backend verifies it through Verify.ET (receiver, amount, time and first use) and funds without the device, up to a cap. Above the cap it also needs the balance delta from step 4. This needs no unique centimes. See [`VERIFY_ET_PLAN.md`](VERIFY_ET_PLAN.md) §4.
+
 Safeguards:
 
 - **A missed SMS broadcast is caught:** the agent also re-reads the SMS inbox every few minutes, and the backend dedupes by Telebirr transaction ID.
@@ -115,12 +117,13 @@ Backend (payout worker)                          Device
 | USSD rejected the request *before the PIN was submitted* (bad number, low balance) | **FAILED**, safe to retry |
 | PIN submitted, then timeout, dropped session, crash, reboot, or no SMS and an unclear balance | **UNKNOWN** |
 | A USSD "success" screen with no SMS or balance confirmation | Pending only. Keep collecting evidence; this alone is never treated as success. |
+| The debit-SMS transaction ID is verified through Verify.ET (amount, receiver = payout destination) | Independent corroboration of SUCCEEDED, from the provider's receipt rather than the phone. See [`VERIFY_ET_PLAN.md`](VERIFY_ET_PLAN.md) §5. |
 
 ### UNKNOWN resolver
 
 The resolver never re-dials. It works through these steps in order:
 
-1. Keep watching for a late debit SMS for up to 30 minutes.
+1. Keep watching for a late debit SMS for up to 30 minutes. Verify any transaction ID it carries through Verify.ET.
 2. Run a balance check and compare it with the expected balance computed from the journal.
 3. Still unclear → raise an operator alert. The operator checks the Telebirr transaction history on the device screen and records the finding. Any retry needs a second operator's approval.
 
@@ -241,7 +244,7 @@ POST /device/v1/heartbeat               {…}
   - `device_commands`: id, type, payload, signature, state, expires_at, `UNIQUE(payment_intent_id)`
   - `device_inbox`: SMS and balance events, `UNIQUE(device_id, telebirr_txn_id)`
   - `device_balance_observations`
-- **Ledger account** `asset:device_wallet:{device_id}`.
+- **Ledger account** `asset:provider:telebirr:{wallet_id}`. It is keyed by wallet, not by device, so that the device and Verify.ET act as evidence sources for the same wallet (VERIFY_ET_PLAN §3.1).
 - **Continuous reconciliation:** every 15 minutes, and after every payout, compare the observed wallet balance with the ledger balance. A mismatch triggers an auto-pause and an alert.
 - **Limits:**
   - maximum per payout
@@ -365,6 +368,7 @@ This follows Phases 0–1 of the main plan, trimmed for the demo:
 |---|---|
 | The USSD dialog can't be automated on any tested phone | **Semi-automatic:** the agent pre-fills the recipient and amount, an operator enters the PIN and taps confirm, and evidence collection stays automatic. The demo still shows the full engine. |
 | Android USSD is too unreliable | **GSM/LTE USB modem on a Linux box** using `AT+CUSD` for interactive USSD and `AT+CMGL` for SMS. Same device API and journal, headless and more deterministic. |
+| SMS parsing is blocked or unreliable on the phone | **Deposit-by-reference** through Verify.ET (`VERIFY_ET_PLAN.md`). The device is then needed only for payouts and balance checks. |
 | Wallet frozen | Switch to the standby wallet: re-enrol device 2 and move the remaining funds manually, recorded as a ledger transfer. |
 
 ---

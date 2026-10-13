@@ -61,6 +61,21 @@ class LedgerService(
             }.optional()
             .orElse(null)
 
+    /** Every account whose code starts with [prefix], e.g. `asset:provider:` for all provider cash. */
+    @Transactional(readOnly = true)
+    fun accountsWithPrefix(prefix: String): List<LedgerAccount> =
+        jdbc
+            .sql("SELECT id, code, type, balance_strategy FROM ledger_accounts WHERE starts_with(code, :prefix) ORDER BY code")
+            .param("prefix", prefix)
+            .query { rs, _ ->
+                LedgerAccount(
+                    rs.getObject("id", UUID::class.java),
+                    AccountCode(rs.getString("code")),
+                    AccountType.valueOf(rs.getString("type")),
+                    BalanceStrategy.valueOf(rs.getString("balance_strategy")),
+                )
+            }.list()
+
     /**
      * Records [request] atomically, or returns the transaction already recorded under its idempotency key.
      *

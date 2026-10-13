@@ -3,6 +3,12 @@ package et.escrow.payments
 import et.escrow.escrow.EscrowService
 import et.escrow.escrow.EscrowState
 import et.escrow.escrow.EscrowView
+import et.escrow.ops.Approval
+import et.escrow.ops.ApprovalHandler
+import et.escrow.ops.Limit
+import et.escrow.ops.Limits
+import et.escrow.ops.SystemFlag
+import et.escrow.ops.SystemFlags
 import et.escrow.shared.Money
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -47,6 +53,7 @@ sealed interface Observation {
 class PayoutSettlement(
     private val intents: PaymentIntents,
     private val escrows: EscrowService,
+    private val limits: Limits,
 ) {
     @Transactional
     fun apply(
@@ -68,6 +75,7 @@ class PayoutSettlement(
                 if (intent.status == IntentStatus.SUBMITTED) {
                     val failed = intents.recordProviderResult(intentId, result, actor)
                     escrows.payoutFailed(intent.escrowId, intentId, intent.provider, actor, result.detail ?: "refused by provider")
+                    limits.releasePayout(intent.amount, intent.submittedAt!!)
                     failed.status
                 } else {
                     log.warn("payment intent {} is UNKNOWN and its provider now reports FAILED; needs an operator", intentId)
@@ -86,12 +94,52 @@ class PayoutSettlement(
         }
     }
 
+    /**
+     * A second operator approved [approval]: the UNKNOWN payout was not made. The intent fails, the escrow returns to
+     * pending with the amount owed again, and the day's payout allowance is given back.
+     */
+    @Transactional
+    fun applyNotExecuted(
+        intentId: UUID,
+        approval: Approval,
+    ) {
+        val intent = intents.lock(intentId)
+        val evidence = approval.string("evidence")
+        val actor = approval.decidedBy!!
+        intents.markNotExecuted(intentId, approval.id, actor, evidence)
+        escrows.payoutFailed(intent.escrowId, intentId, intent.provider, actor, "not executed: $evidence")
+        limits.releasePayout(intent.amount, intent.submittedAt!!)
+    }
+
     private companion object {
         val log = LoggerFactory.getLogger(PayoutSettlement::class.java)
     }
 }
 
+/**
+ * PAYOUT_NOT_EXECUTED {intentId, evidence}: maker-checker for returning an UNKNOWN payout to pending, so it can be paid
+ * again. The evidence (e.g. the provider's transaction history showing no transfer) is recorded with the decision.
+ */
+@Component
+class PayoutNotExecutedHandler(
+    private val settlement: PayoutSettlement,
+) : ApprovalHandler {
+    override val action = "PAYOUT_NOT_EXECUTED"
+
+    override fun validate(payload: Map<String, Any?>) {
+        UUID.fromString(payload["intentId"] as? String ?: throw IllegalArgumentException("PAYOUT_NOT_EXECUTED needs 'intentId'"))
+        require((payload["evidence"] as? String)?.isNotBlank() == true) { "PAYOUT_NOT_EXECUTED needs the 'evidence' of non-execution" }
+    }
+
+    override fun execute(approval: Approval) {
+        validate(approval.payload)
+        settlement.applyNotExecuted(UUID.fromString(approval.string("intentId")), approval)
+    }
+}
+
 data class PayoutRun(
+    /** True when payouts are paused and nothing was attempted. */
+    val paused: Boolean = false,
     val succeeded: Int = 0,
     val failed: Int = 0,
     val pending: Int = 0,
@@ -128,6 +176,8 @@ class PayoutWorker(
     private val intents: PaymentIntents,
     private val providers: PaymentProviders,
     private val settlement: PayoutSettlement,
+    private val flags: SystemFlags,
+    private val limits: Limits,
     @param:Value("\${payments.payouts.max-attempts:3}") private val maxAttempts: Int,
     @param:Value("\${payments.payouts.retry-delay:PT1M}") private val retryDelay: Duration,
 ) {
@@ -136,6 +186,7 @@ class PayoutWorker(
         batchSize: Int = 20,
     ): PayoutRun {
         if (providers.names.isEmpty()) return PayoutRun()
+        if (flags.isOn(SystemFlag.PAYOUTS_PAUSED)) return PayoutRun(paused = true)
         val skipped = mutableSetOf<UUID>()
         var run = PayoutRun()
         while (run.total < batchSize) {
@@ -186,6 +237,8 @@ class PayoutWorker(
         asOf: Instant,
         skipped: Set<UUID>,
     ): Prepared? {
+        // Authoritative check, in the payout transaction: a pause waits for this transaction and stops every later one.
+        if (flags.lockedValue(SystemFlag.PAYOUTS_PAUSED)) return null
         val escrow = escrows.claimAwaitingPayout(skipped) ?: return null
         val refund = escrow.state == EscrowState.REFUND_PENDING
         val kind = if (refund) PayoutKind.REFUND else PayoutKind.RELEASE
@@ -198,6 +251,8 @@ class PayoutWorker(
         val lastFailure = failures.mapNotNull { it.completedAt }.maxOrNull()
         if (lastFailure != null && lastFailure > asOf.minus(retryDelay)) return Prepared.Skip(escrow.id, "cooling down")
         val provider = chooseProvider(destination, amount) ?: return Prepared.Skip(escrow.id, "no provider can pay it")
+        if (amount > limits.get(Limit.ESCROW_AMOUNT_MAX)) return Prepared.Skip(escrow.id, "over the per-escrow limit")
+        if (!limits.reservePayout(amount)) return Prepared.Skip(escrow.id, "daily payout limit reached")
 
         val intent = intents.createPayout(NewPayout(escrow.id, kind, amount, provider.name, destination), ACTOR)
         val submitted = intents.markSubmitted(intent.id, ACTOR)

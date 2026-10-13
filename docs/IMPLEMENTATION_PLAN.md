@@ -108,7 +108,8 @@ Alternatives:
 | Telegram | Bot plus Mini App | Primary channel for P2P commerce in Ethiopia |
 | Mobile (later) | **Native only:** Android in Kotlin + Jetpack Compose, iOS in Swift + SwiftUI. No Flutter or React Native. | Direct access to platform security: Android Keystore/StrongBox and Play Integrity / Key Attestation; iOS Keychain, Secure Enclave and App Attest. No bridge runtime or third-party plugin layer next to auth tokens. Shared logic stays on the backend; the two apps share only the OpenAPI contract. |
 | Back-office | A separate React app (Refine), behind Cloudflare Access + Keycloak MFA, calling a separate `admin` API | Isolated blast radius from the customer API |
-| API contracts | OpenAPI-first, with generated TypeScript, Kotlin and Swift clients | Keeps clients in sync |
+| API contracts | OpenAPI 3.1, contract-first. Server interfaces are generated with openapi-generator (`kotlin-spring`, interface only), and clients are generated in TypeScript, Kotlin and Swift. | Keeps the server and every client in sync. Drift fails the build. |
+| API docs | Swagger UI through springdoc, serving the hand-written specs (local and staging only). Redocly lints the specs and builds a static reference. oasdiff blocks breaking changes. | Interactive docs for developers, with no public API surface in production. See §4.4. |
 | Observability | OpenTelemetry → Prometheus, Grafana, Loki, Tempo; Sentry (self-hosted) | Traces across API, worker and provider |
 | Deploy | Containers. **Prototype:** Docker Compose on 2 VMs. **Production:** Kubernetes (k3s or managed, in-country) with Helm and Argo CD. Terraform/Ansible from day 1. | The same images run at every stage, so no rework is needed |
 | Edge | Cloudflare (WAF, DDoS, Access). **Confirm** that this is compatible with the data residency rules. | |
@@ -194,6 +195,22 @@ Rank the options by how realistic and how safe they are, and pursue A and B in p
 4. Unique-amount jitter as the last resort, prototype only.
 
 SMS receipts and screenshots are hints, never evidence. A receipt fetched from the provider by reference is evidence, but on its own it is not proof of settlement.
+
+### 4.4 API contracts and documentation
+
+There are three APIs, each with its own OpenAPI 3.1 spec in `api/openapi/`. They are kept separate so that admin and device endpoints never appear in customer docs or clients.
+
+| Spec | Served by | Consumers | Auth |
+|---|---|---|---|
+| `core-api.yaml` | `core-api` | Next.js PWA, Telegram Mini App, Android, iOS | Keycloak customer token |
+| `admin-api.yaml` | `admin-api` | Back-office console | Cloudflare Access + Keycloak operator token with an MFA claim |
+| `device-api.yaml` | `core-api` (device routes) | USSD Manager | Device-key signed requests + integrity ticket (DEVICE_GATEWAY_PLAN) |
+
+- **Contract-first.** Each spec is the source of truth. The build generates Kotlin interfaces and DTOs from it, and controllers implement them, so the code cannot drift from the spec without a compile error. Specs are never generated from code.
+- **Conventions.** Paths are versioned (`/v1/...`). Errors use RFC 9457 `application/problem+json` with a stable `type` per error. Every mutating operation declares an `Idempotency-Key` header. Money is sent as a string of minor units plus a currency, never as a float. IDs are UUIDv7 strings.
+- **CI gates.** `redocly lint` with project rules checks that every operation has an `operationId`, a security requirement, an error response and examples. `oasdiff breaking` against `main` fails the PR on a breaking change unless the major version changes. Client generation runs on every build.
+- **Docs.** springdoc's Swagger UI serves the hand-written spec, not a code scan (`springdoc.api-docs.enabled=false`, with `swagger-ui.urls` pointing at the static YAML). It runs on the local and staging profiles only and is off in production. Admin docs exist only on the `admin-api` deployable. CI builds a static Redoc HTML reference as an artifact for partner hand-off.
+- **Examples use synthetic data only.** Real phone numbers, transaction references and names never appear in specs.
 
 ---
 
@@ -391,22 +408,25 @@ com.<org>.escrow
 
 **Exit:** the fault-injection suite passes.
 
-### Phase 3: Reconciliation, risk and back-office (weeks 9–11)
+### Phase 3: Reconciliation and risk (weeks 9–10)
 
 - [ ] Build statement import per settlement account, the matcher, the exceptions queue, and the daily report.
 - [ ] Add the global liability aggregate and the auto-pause.
 - [ ] Add the risk rules v1 and the alert queue.
-- [ ] Build the back-office React app: queues (`UNKNOWN`, deposit review, disputes, risk, exceptions), maker-checker and the kill switch.
 
-**Exit:** a month of seeded simulated activity reconciles with zero unexplained differences.
+**Exit:** a month of seeded simulated activity reconciles with zero unexplained differences. The queues can be worked through the domain services; the operator UI comes in Phase 4.
 
-### Phase 4: Customer channels (weeks 12–14)
+### Phase 4: Identity, APIs and user interfaces (weeks 11–14)
 
+- [ ] Set up Keycloak: customer phone OTP, operator WebAuthn/TOTP MFA, and roles in Spring Security.
+- [ ] Write the OpenAPI contracts (`core-api`, `admin-api`, `device-api`), plus generated server interfaces and clients, the lint and breaking-change gates, and Swagger UI on non-production profiles (§4.4).
+- [ ] Build the customer `core-api` v1, with rate limiting and OTP throttling.
+- [ ] Build the `admin-api` as a separate deployable: queues, maker-checker, kill switch, limits, device health and Verify.ET lookup.
+- [ ] Build the back-office React app (Refine) on the `admin-api` client: queues (`UNKNOWN`, deposit review, disputes, risk, exceptions), maker-checker and the kill switch.
 - [ ] Build the Next.js PWA in Amharic and English: create, accept, fund, track, confirm, dispute.
 - [ ] Build the Telegram bot and Mini App: notifications and step-up confirmation for release.
-- [ ] Add generated OpenAPI clients, rate limiting and OTP throttling.
 
-**Exit:** non-technical testers complete the main flow and the dispute flow on low-end Android phones.
+**Exit:** two operators clear every queue type through the console with maker-checker enforced, and non-technical testers complete the main flow and the dispute flow on low-end Android phones.
 
 ### Phase 5: Scale and hardening (weeks 15–16, then gated)
 
@@ -421,6 +441,13 @@ com.<org>.escrow
 **Exit:** G0–G4 are signed off.
 
 > Realistic timeline: about 16 weeks to a production-grade technical pilot with one developer, or about 10–12 with two. Real money depends on G0–G2, not on code.
+
+### Phase 6: Native mobile apps (after the pilot, gated)
+
+- [ ] Build the Android app in Kotlin + Jetpack Compose on the generated Kotlin client. Tokens live in Keystore/StrongBox, and Play Integrity is verified server-side.
+- [ ] Build the iOS app in Swift + SwiftUI on the generated Swift client. Tokens live in Keychain/Secure Enclave, and App Attest is verified server-side.
+
+**Gate:** the PWA has run with real users and mobile is justified by usage. Both apps cover the PWA flows and share only the `core-api` contract.
 
 ---
 

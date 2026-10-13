@@ -193,10 +193,10 @@ Verify Checkout replaces our own "paste the transaction number" screen with thei
 
 - **One dependency instead of two.** Checkout calls Verify.ET, so it adds a second vendor layer and a second failure point.
 - **The API is needed anyway.** Payout evidence (§5) and operator lookups require it.
-- **The Telegram bot** (4.4) can collect the reference in-chat. Checkout needs a browser redirect and a registered HTTPS return origin.
+- **The Telegram bot** (4.6) can collect the reference in-chat. Checkout needs a browser redirect and a registered HTTPS return origin.
 - **Checkout's own rules still need re-checking.** Its risk engine (receiver match, amount, duplicate, freshness) applies its policy, and we would re-check every field ourselves regardless.
 
-Revisit Checkout when the web app (4.4) exists and the hosted Amharic and Afaan Oromo UI would save real work. If adopted, the mapping is:
+Revisit Checkout when the web app (4.6) exists and the hosted Amharic and Afaan Oromo UI would save real work. If adopted, the mapping is:
 
 | Ours | Checkout |
 |---|---|

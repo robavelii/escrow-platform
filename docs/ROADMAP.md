@@ -68,10 +68,12 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 | # | PR | Acceptance criteria | Status |
 |---|---|---|---|
 | 4.1 | `feat(identity): Keycloak OIDC and roles` | Customer phone OTP, operator MFA, and roles enforced in Spring Security | ⬜ |
-| 4.2 | `feat(api): agreements and escrow REST API` | OpenAPI-first, generated clients, rate limits | ⬜ |
-| 4.3 | `feat(backoffice): operator console` | Queues for `UNKNOWN`, deposit review, disputes and exceptions. Maker-checker. Kill switch. Device health. A transaction-ID lookup through Verify.ET for manual payouts and `UNKNOWN` review. | ⬜ |
-| 4.4 | `feat(web): customer web app and Telegram bot` | Create → fund (pay, then paste the Telebirr transaction number) → confirm → release, and dispute → refund, on a phone. Only the extracted reference leaves the backend, never the pasted SMS. | ⬜ |
-| 4.5 | `feat(payments): Verify Checkout hosted deposit adapter` | Optional. Decide after 2.6 has run with real users. One Checkout deposit per attempt, keyed `{intent_id}:{attempt}`. Signed webhooks go into the inbox and are always confirmed with `GET /v1/deposits/{id}`. The VERIFY_ET_PLAN §4 checks are re-run before `FUNDED`. See VERIFY_ET_PLAN §6. | ⬜ optional |
+| 4.2 | `feat(api): OpenAPI contracts and API documentation` | OpenAPI 3.1 specs in `api/openapi/` are the source of truth: `core-api`, `admin-api` and `device-api`, with the device endpoints from 3.1 and 3.2 brought under contract. Server interfaces and DTOs are generated at build time, so a controller that drifts from its spec fails to compile. CI lints the specs with Redocly (every operation has an `operationId`, security, RFC 9457 errors and examples; every mutating operation declares `Idempotency-Key`) and fails on breaking changes against `main` (oasdiff). Swagger UI serves the specs on local and staging profiles only. Admin docs exist only on the `admin-api` deployable. See IMPLEMENTATION_PLAN §4.4. | ⬜ |
+| 4.3 | `feat(api): agreements and escrow REST API` | Implements `core-api` v1: create, accept, fund (submit reference), confirm, release, dispute, and read status and history. Generated TypeScript client. Per-user and per-IP rate limits, plus OTP throttling. A customer can only ever read or act on their own agreements. | ⬜ |
+| 4.4 | `feat(admin-api): operator API` | Implements `admin-api` v1 as a separate deployable (`admin-api` role flag). Every endpoint requires the operator role and an MFA claim, and refuses requests that did not come through Cloudflare Access. Queue reads for `UNKNOWN`, deposit review, disputes, risk and exceptions. Actions call domain services, never SQL. Maker-checker approvals, the kill switch and limit changes, device health, and Verify.ET transaction-ID lookup. Ledger and audit are read-only. Every action writes an audit event. | ⬜ |
+| 4.5 | `feat(backoffice): operator console` | A React (Refine) app on the generated `admin-api` client. Queues for `UNKNOWN`, deposit review, disputes and exceptions. Maker-checker screens where the approver cannot be the maker. Kill switch. Device health. A transaction-ID lookup through Verify.ET for manual payouts and `UNKNOWN` review. | ⬜ |
+| 4.6 | `feat(web): customer web app and Telegram bot` | Next.js PWA in Amharic and English, and a Telegram bot with a Mini App, both on the generated `core-api` client. Create → fund (pay, then paste the Telebirr transaction number) → confirm → release, and dispute → refund, on a phone. Only the extracted reference leaves the backend, never the pasted SMS. | ⬜ |
+| 4.7 | `feat(payments): Verify Checkout hosted deposit adapter` | Optional. Decide after 2.6 has run with real users. One Checkout deposit per attempt, keyed `{intent_id}:{attempt}`. Signed webhooks go into the inbox and are always confirmed with `GET /v1/deposits/{id}`. The VERIFY_ET_PLAN §4 checks are re-run before `FUNDED`. See VERIFY_ET_PLAN §6. | ⬜ optional |
 
 ## Phase 5: Hardening and demo
 
@@ -80,6 +82,15 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 | 5.1 | `ci: staging deployment` | Containers, IaC, and Postgres with a standby | ⬜ |
 | 5.2 | `test: load, chaos and recovery drills` | k6 meets the targets. Primary failover, worker kill mid-payout, and a restore drill all pass. | ⬜ |
 | 5.3 | `docs: demo script and runbooks` | The demo runs end to end, including the airplane-mode `UNKNOWN` safety demo | ⬜ |
+
+## Phase 6: Native mobile apps (after the demo)
+
+These start only after the demo, once the web app (4.6) has run with real users. Both apps share only the `core-api` contract with the backend. All logic stays on the server.
+
+| # | PR | Acceptance criteria | Status |
+|---|---|---|---|
+| 6.1 | `feat(android): native customer app` | Kotlin and Jetpack Compose on the generated Kotlin client. Tokens are kept in Android Keystore (StrongBox where available). Play Integrity is checked server-side before money-moving actions. It covers the same flows as 4.6. | ⬜ later |
+| 6.2 | `feat(ios): native customer app` | Swift and SwiftUI on the generated Swift client. Tokens are kept in Keychain behind the Secure Enclave. App Attest is checked server-side before money-moving actions. It covers the same flows as 4.6. | ⬜ later |
 
 ## Owner inputs that unblock Phase 3
 

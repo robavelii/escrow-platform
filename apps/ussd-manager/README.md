@@ -2,7 +2,7 @@
 
 Internal native Android app (Kotlin, Jetpack Compose) that runs on the dedicated escrow phone. See `docs/DEVICE_GATEWAY_PLAN.md`.
 
-This build contains the **boot integrity gate** and the **command channel** components (enrolment, signed long-poll, ticket refresh, and the crash-safe journal; see [`docs/DEVICE_API.md`](../../docs/DEVICE_API.md)). USSD execution (3.4) and SMS ingest (3.3) come later. Until 3.4, every command is refused unexecuted.
+This build contains the **boot integrity gate** and the **command channel** components (enrolment, signed long-poll, ticket refresh, and the crash-safe journal; see [`docs/DEVICE_API.md`](../../docs/DEVICE_API.md)). It also contains **Telebirr SMS ingest**. USSD execution (3.4) comes later; until then, every command is refused unexecuted.
 
 ## Integrity gate
 
@@ -45,7 +45,10 @@ The signing keystore never enters the repository.
 | `device` | The device key and attestation keys in Android Keystore (EC P-256, StrongBox when available) |
 | `api` | `DeviceApi` (OkHttp, TLS pinned on top of the system CAs) and `RequestSigner` (signed requests) |
 | `command` | `CommandVerifier` (command-key signature, device, expiry, single use, payload), `TicketManager` (re-attests before the 15-minute ticket runs out; locks after a failed attestation), `CommandProcessor` (journal → ack → execute → report, plus crash recovery) |
-| `journal` | The append-only, AES-GCM-encrypted, fsync'd command journal |
+| `journal` | `SealedLog`: append-only, AES-GCM-encrypted, fsync'd records. Holds the command journal and the SMS outbox. |
+| `sms` | `TelebirrSmsParser`: sender `127` only, driven by the redacted fixtures in `fixtures/telebirr-sms`. Also `SmsReceiver` (live, guarded by `BROADCAST_SMS`), `InboxScanner` (re-reads the last 3 days to catch missed broadcasts), `SmsIngest`/`SmsOutbox` (once per transaction, encrypted at rest) and `SmsUploader` |
+
+SMS ingest needs `RECEIVE_SMS` and `READ_SMS`. The app asks for them only after the integrity gate passes. On Android 13+ for a sideloaded APK, first enable "Allow restricted settings" in App info.
 
 Device API settings, as Gradle properties with **no defaults**. Without them, the app talks to nothing and executes nothing:
 

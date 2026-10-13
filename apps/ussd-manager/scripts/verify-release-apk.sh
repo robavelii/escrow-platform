@@ -19,8 +19,9 @@ expect 'usesCleartextTraffic\(0x010104ec\)=false' "cleartext traffic disabled"
 forbid 'debuggable\(0x0101000f\)=true' "release build is not debuggable"
 forbid 'testOnly' "not a test-only build"
 
-# Exactly one exported component: the launcher activity.
+# Exactly two exported components: the launcher activity, and the SMS receiver that only the system may call.
 exported=$(grep -c 'exported(0x01010010)=true' <<<"$MANIFEST" || true)
-if [[ "$exported" != "1" ]]; then echo "FAIL: expected 1 exported component, found $exported"; fail=1; else echo "ok:   only the launcher activity is exported"; fi
+if [[ "$exported" != "2" ]]; then echo "FAIL: expected 2 exported components, found $exported"; fail=1; else echo "ok:   only the launcher activity and the SMS receiver are exported"; fi
+expect 'permission\(0x01010006\)="android.permission.BROADCAST_SMS"' "the SMS receiver requires BROADCAST_SMS"
 
 exit "$fail"

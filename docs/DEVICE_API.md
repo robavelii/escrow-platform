@@ -109,6 +109,30 @@ The command JSON:
 
 `POST /events/integrity-failed` with `{"reason"}` (signed, no ticket). The backend quarantines the device.
 
+`POST /events/sms` (signed, no ticket, so SMS evidence keeps flowing while a ticket is refreshed) with:
+
+```json
+{
+  "dedupeKey": "<Telebirr transaction id, or sha256:<hex of the body> when the SMS has none>",
+  "sender": "127",
+  "receivedAt": "<when the phone received it>",
+  "body": "<the SMS exactly as received>",
+  "timeSuspect": false,
+  "source": "BROADCAST | RESCAN",
+  "parsed": { "kind": "CREDIT | DEBIT | BALANCE", "amount": "2206.02", "balance": "4624.92", "transactionId": "…",
+              "counterpartyName": "…", "counterpartyPhone": "2519****9571", "serviceFee": "…", "vat": "…",
+              "occurredAt": "<the time in the body, EAT>" }
+}
+```
+
+- **What the app sends:**
+  - Only sender `127`, and only credit, debit and balance messages.
+  - Each transaction once (by `dedupeKey`), whether it came live or from an inbox re-scan, which catches missed broadcasts.
+  - `timeSuspect` marks a body time far from the arrival time. One real SMS says the year 2611.
+- **How the backend must treat it:**
+  - **An SMS is a hint, never evidence.** Funding needs a matching balance delta (DEVICE_GATEWAY_PLAN), and the backend re-parses `body` itself.
+  - It deduplicates on `dedupeKey`, through the event inbox (2.3).
+
 ## The journal and crash recovery (app side)
 
 Every command passes through an append-only journal on the phone before anything happens. Each record is encrypted with AES-GCM under a Keystore key, and written with `fsync`:

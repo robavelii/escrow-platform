@@ -4,12 +4,9 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import org.json.JSONObject
 import java.io.File
-import java.io.RandomAccessFile
-import java.nio.ByteBuffer
 import java.security.KeyStore
 import java.time.Clock
 import java.time.Instant
-import java.util.zip.CRC32
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -73,16 +70,15 @@ class IllegalJournalTransition(
  * An append-only journal of every command this phone handles, kept so that it never executes a command twice, even
  * across crashes and reboots.
  *
- * Each record is `[length][sealed bytes][CRC-32]`, appended and forced to storage (fsync) before [append] returns: a
- * state is either fully on disk or absent. On opening, the file is replayed and a torn final record (power lost
- * mid-write) is cut off. Damage anywhere else, or a record that cannot be decrypted, throws [JournalCorruptException]
- * and leaves the file untouched: the app then refuses to run rather than forget what it has done.
+ * Stored in a [SealedLog]: each state is fully on disk before [append] returns, a torn final record is cut off on
+ * opening, and any other damage refuses to open: the app then refuses to run rather than forget what it has done.
  */
 class Journal(
-    private val file: File,
-    private val cipher: RecordCipher,
+    file: File,
+    cipher: RecordCipher,
     private val clock: Clock = Clock.systemUTC(),
 ) {
+    private val log = SealedLog(file, cipher)
     private val latest = LinkedHashMap<String, JournalEntry>()
 
     init {
@@ -98,20 +94,7 @@ class Journal(
         val from = latest[commandId]?.state
         if (state !in JournalState.NEXT.getValue(from)) throw IllegalJournalTransition(commandId, from, state)
         val entry = JournalEntry(commandId, state, clock.instant(), (latest[commandId]?.data ?: emptyMap()) + data)
-        val sealed = cipher.seal(encode(entry))
-        val crc = CRC32().apply { update(sealed) }.value.toInt()
-        val record =
-            ByteBuffer
-                .allocate(4 + sealed.size + 4)
-                .putInt(sealed.size)
-                .put(sealed)
-                .putInt(crc)
-                .array()
-        RandomAccessFile(file, "rw").use { raf ->
-            raf.seek(raf.length())
-            raf.write(record)
-            raf.fd.sync()
-        }
+        log.append(encode(entry))
         latest[commandId] = entry
         return entry
     }
@@ -127,35 +110,14 @@ class Journal(
     fun unfinished(): List<JournalEntry> = latest.values.filter { it.state != JournalState.REPORTED }
 
     private fun replay() {
-        if (!file.exists()) return
-        RandomAccessFile(file, "rw").use { raf ->
-            var good = 0L
-            val length = raf.length()
-            while (good < length) {
-                if (good + 4 > length) break // torn: not even a length
-                raf.seek(good)
-                val size = raf.readInt()
-                val end = good + 8 + size
-                if (size <= 0 || end > length) break // torn: the last record was cut short
-                val sealed = ByteArray(size).also { raf.readFully(it) }
-                val crc = raf.readInt()
-                if (CRC32().apply { update(sealed) }.value.toInt() != crc) {
-                    if (end == length) break // torn: the last record's bytes never all reached storage
-                    throw JournalCorruptException("record at $good is damaged and is not the last one")
+        for (record in log.replay()) {
+            val entry =
+                try {
+                    decode(record)
+                } catch (e: Exception) {
+                    throw JournalCorruptException("a journal record cannot be read (${e.javaClass.simpleName})")
                 }
-                val entry =
-                    try {
-                        decode(cipher.open(sealed))
-                    } catch (e: Exception) {
-                        throw JournalCorruptException("record at $good cannot be decrypted (${e.javaClass.simpleName})")
-                    }
-                latest[entry.commandId] = entry
-                good = end
-            }
-            if (good < length) {
-                raf.setLength(good)
-                raf.fd.sync()
-            }
+            latest[entry.commandId] = entry
         }
     }
 

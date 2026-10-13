@@ -165,6 +165,9 @@ class FakeBackend(
     val results = CopyOnWriteArrayList<JSONObject>()
     val attestations = CopyOnWriteArrayList<JSONObject>()
     val badSignatures = CopyOnWriteArrayList<String>()
+    val smsEvents = CopyOnWriteArrayList<JSONObject>()
+
+    @Volatile var failNextSms = 0
 
     @Volatile var attestationOutcome: Int = 200
 
@@ -224,6 +227,14 @@ class FakeBackend(
                     return MockResponse().setResponseCode(503)
                 }
                 results += JSONObject(String(body)).put("id", path.substringAfter("/commands/").substringBefore("/result"))
+                MockResponse().setResponseCode(204)
+            }
+            path.endsWith("/events/sms") -> {
+                if (failNextSms > 0) {
+                    failNextSms--
+                    return MockResponse().setResponseCode(503)
+                }
+                smsEvents += JSONObject(String(body))
                 MockResponse().setResponseCode(204)
             }
             else -> MockResponse().setResponseCode(404)

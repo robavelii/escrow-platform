@@ -1,0 +1,1111 @@
+[
+  {
+    "id": "credit_p2p_01",
+    "category": "credit_p2p",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-10-12T17:20:46+03:00",
+    "body": "Dear Tewodros \nYou have received ETB 2,206.02 from Bereket Girma(2519****9571)  on 12/10/2026 17:19:25. Your transaction number is DJP9VYVB3U. Your current E-Money Account balance is ETB 4,624.92.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Bereket Girma",
+      "counterparty_phone": "2519****9571",
+      "transaction_id": "DJP9VYVB3U",
+      "amount": "2206.02",
+      "balance": "4624.92",
+      "occurred_at": "2026-10-12T17:19:25+03:00"
+    }
+  },
+  {
+    "id": "credit_p2p_02",
+    "category": "credit_p2p",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-10-12T16:11:55+03:00",
+    "body": "Dear Kidus \nYou have received ETB 7,837.96 from Tewodros Mengistu(2519****1392) 329956 on 12/10/2026 16:11:21. Your transaction number is DJG7RZ2B2X. Your current E-Money Account balance is ETB 6,561.93.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Tewodros Mengistu",
+      "counterparty_phone": "2519****1392",
+      "transaction_id": "DJG7RZ2B2X",
+      "amount": "7837.96",
+      "balance": "6561.93",
+      "occurred_at": "2026-10-12T16:11:21+03:00"
+    }
+  },
+  {
+    "id": "credit_p2p_03",
+    "category": "credit_p2p",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2025-02-20T21:03:07+03:00",
+    "body": "Dear Kidus \nYou have received ETB 871.05 from BEREKET WOLDE( 251987767634)  on 20/02/2025 21:02:42. Your transaction number is\nCBA2YP31VW. Your current E-money Account balance is ETB 8,339.85.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "BEREKET WOLDE",
+      "counterparty_phone": "251987767634",
+      "transaction_id": "CBA2YP31VW",
+      "amount": "871.05",
+      "balance": "8339.85",
+      "occurred_at": "2025-02-20T21:02:42+03:00"
+    }
+  },
+  {
+    "id": "credit_p2p_04",
+    "category": "credit_p2p",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2025-02-12T18:28:29+03:00",
+    "body": "Dear Almaz \nYou have received ETB 841.05 from Bereket Mengistu( 251972806063)  on 12/02/2025 18:27:48. Your transaction number is CBM3HBYRCK. Your current E-Money Account balance is ETB 38,488.37.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Bereket Mengistu",
+      "counterparty_phone": "251972806063",
+      "transaction_id": "CBM3HBYRCK",
+      "amount": "841.05",
+      "balance": "38488.37",
+      "occurred_at": "2025-02-12T18:27:48+03:00"
+    }
+  },
+  {
+    "id": "credit_p2p_05",
+    "category": "credit_p2p",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2024-07-16T19:49:32+03:00",
+    "body": "Dear Dawit\nYou have received ETB 92.11 from Lucky Draw Incentive Account on 16/07/2024 19:43:40.Your transaction number is BGS7Z2TMNE\nYour current balance is ETB 807.69.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "BGS7Z2TMNE",
+      "amount": "92.11",
+      "balance": "807.69",
+      "occurred_at": "2024-07-16T19:43:40+03:00"
+    }
+  },
+  {
+    "id": "credit_p2p_06",
+    "category": "credit_p2p",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2025-02-01T20:49:58+03:00",
+    "body": "Dear Saron \nYou have received ETB 1,752.87 from Liya Wolde( 251907397189) 895776 on 01/02/2025 20:49:46. Your transaction number is CB61QWULKX. Your current E-Money Account balance is ETB 5,546.91.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Liya Wolde",
+      "counterparty_phone": "251907397189",
+      "transaction_id": "CB61QWULKX",
+      "amount": "1752.87",
+      "balance": "5546.91",
+      "occurred_at": "2025-02-01T20:49:46+03:00"
+    }
+  },
+  {
+    "id": "credit_p2p_07",
+    "category": "credit_p2p",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-10-10T16:06:12+03:00",
+    "body": "Dear Hana \nYou have received ETB 5,388.25 from Hana Haile(2519****4948)  on 10/10/2026 16:05:45. Your transaction number is DJJ2U5U9YW. Your current E-Money Account balance is ETB 4,777.77.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Hana Haile",
+      "counterparty_phone": "2519****4948",
+      "transaction_id": "DJJ2U5U9YW",
+      "amount": "5388.25",
+      "balance": "4777.77",
+      "occurred_at": "2026-10-10T16:05:45+03:00"
+    }
+  },
+  {
+    "id": "credit_p2p_08",
+    "category": "credit_p2p",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-10-11T12:56:03+03:00",
+    "body": "Dear Tewodros \nYou have received ETB 3,269.85 from Selam Girma(2519****3301) 723559 on 11/10/2026 12:55:43. Your transaction number is DJL8C4Q6MT. Your current E-Money Account balance is ETB 6,249.42.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Selam Girma",
+      "counterparty_phone": "2519****3301",
+      "transaction_id": "DJL8C4Q6MT",
+      "amount": "3269.85",
+      "balance": "6249.42",
+      "occurred_at": "2026-10-11T12:55:43+03:00"
+    }
+  },
+  {
+    "id": "credit_p2p_09",
+    "category": "credit_p2p",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2025-01-02T14:52:52+03:00",
+    "body": "Dear Meron \nYou have received ETB 310.88 from SARON KEBEDE( 251999593168)  on 02/01/2025 14:52:39. Your transaction number is\nCA5016C8X8. Your current E-money Account balance is ETB 450.19.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "SARON KEBEDE",
+      "counterparty_phone": "251999593168",
+      "transaction_id": "CA5016C8X8",
+      "amount": "310.88",
+      "balance": "450.19",
+      "occurred_at": "2025-01-02T14:52:39+03:00"
+    }
+  },
+  {
+    "id": "credit_p2p_10",
+    "category": "credit_p2p",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2025-02-03T15:20:59+03:00",
+    "body": "Dear Saron \nYou have received ETB 208.99 from Saron Mengistu( 251906050974)  on 03/02/2025 15:20:46. Your transaction number is CB88H32PYU. Your current E-Money Account balance is ETB 936.97.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Saron Mengistu",
+      "counterparty_phone": "251906050974",
+      "transaction_id": "CB88H32PYU",
+      "amount": "208.99",
+      "balance": "936.97",
+      "occurred_at": "2025-02-03T15:20:46+03:00"
+    }
+  },
+  {
+    "id": "credit_p2p_11",
+    "category": "credit_p2p",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2024-07-16T19:47:41+03:00",
+    "body": "Dear ALMAZ\nYou have received ETB 40.84 from Lucky Draw Incentive Account on 16/07/2024 19:46:54.Your transaction number is BGV8P6L4FM\nYour current balance is ETB 33.89.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "BGV8P6L4FM",
+      "amount": "40.84",
+      "balance": "33.89",
+      "occurred_at": "2024-07-16T19:46:54+03:00"
+    }
+  },
+  {
+    "id": "credit_p2p_12",
+    "category": "credit_p2p",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2023-08-19T16:20:00+03:00",
+    "body": "Dear Liya \nYou have received ETB 1,526.68 from Almaz Desta( 251978404065) 774111 on 19/08/2023 16:20:01. Your transaction number is AHB3CY7KFS. Your current E-Money Account balance is ETB 2,638.04.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Almaz Desta",
+      "counterparty_phone": "251978404065",
+      "transaction_id": "AHB3CY7KFS",
+      "amount": "1526.68",
+      "balance": "2638.04",
+      "occurred_at": "2023-08-19T16:20:01+03:00"
+    }
+  },
+  {
+    "id": "credit_p2p_13",
+    "category": "credit_p2p",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-10-06T18:17:47+03:00",
+    "body": "Dear Abebe \nYou have received ETB 8,194.96 from Abebe Tola(2519****9147)  on 06/10/2026 18:17:42. Your transaction number is DJ55XE8L7M. Your current E-Money Account balance is ETB 2,240.48.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Abebe Tola",
+      "counterparty_phone": "2519****9147",
+      "transaction_id": "DJ55XE8L7M",
+      "amount": "8194.96",
+      "balance": "2240.48",
+      "occurred_at": "2026-10-06T18:17:42+03:00"
+    }
+  },
+  {
+    "id": "credit_p2p_14",
+    "category": "credit_p2p",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-10-10T14:43:05+03:00",
+    "body": "Dear Dawit \nYou have received ETB 9,115.44 from Bereket Wolde(2519****4897) 510469 on 10/10/2026 14:42:27. Your transaction number is DJH4FFWJJQ. Your current E-Money Account balance is ETB 4,184.85.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Bereket Wolde",
+      "counterparty_phone": "2519****4897",
+      "transaction_id": "DJH4FFWJJQ",
+      "amount": "9115.44",
+      "balance": "4184.85",
+      "occurred_at": "2026-10-10T14:42:27+03:00"
+    }
+  },
+  {
+    "id": "credit_bank_01",
+    "category": "credit_bank",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-10-13T10:00:40+03:00",
+    "body": "Dear Saron,\nYou have received  ETB 9,472.31 by transaction number DJX5ZJWWPD on 2026-10-13 09:59:57 from Commercial Bank of Ethiopia to your telebirr Account 659054372966 - Saron Tola Bekele. Your current balance is ETB 7,261.09.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "DJX5ZJWWPD",
+      "amount": "9472.31",
+      "balance": "7261.09",
+      "occurred_at": "2026-10-13T09:59:57+03:00"
+    }
+  },
+  {
+    "id": "credit_bank_02",
+    "category": "credit_bank",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-08-07T11:20:11+03:00",
+    "body": "Dear Liya,\nYou have received  ETB 57,851.16 by transaction number DH68CL0VUN on 2026-08-07 11:19:40 from Awash International Bank S C to your telebirr Account 770050071494 - Liya Desta Wolde. Your current balance is ETB 63,216.31.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "DH68CL0VUN",
+      "amount": "57851.16",
+      "balance": "63216.31",
+      "occurred_at": "2026-08-07T11:19:40+03:00"
+    }
+  },
+  {
+    "id": "credit_bank_03",
+    "category": "credit_bank",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-10-12T19:55:23+03:00",
+    "body": "Dear Kidus,\nYou have received  ETB 3,986.08 by transaction number DJV7N8AMSU on 2026-10-12 19:54:56 from Bank of Abyssinia to your telebirr Account 790289858150 - Yonas Girma Haile. Your current balance is ETB 71,968.15.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "DJV7N8AMSU",
+      "amount": "3986.08",
+      "balance": "71968.15",
+      "occurred_at": "2026-10-12T19:54:56+03:00"
+    }
+  },
+  {
+    "id": "credit_bank_04",
+    "category": "credit_bank",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2025-09-13T10:48:02+03:00",
+    "body": "Dear Bereket,\nYou have received  ETB 67,762.94 by transaction number CIC2MNR5PJ on 2025-09-13 10:47:59 from Hibret Bank to your telebirr Account 627489013339 - Yonas Haile Tadesse. Your current balance is ETB 21,637.87.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "CIC2MNR5PJ",
+      "amount": "67762.94",
+      "balance": "21637.87",
+      "occurred_at": "2025-09-13T10:47:59+03:00"
+    }
+  },
+  {
+    "id": "credit_bank_05",
+    "category": "credit_bank",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-04-27T10:51:31+03:00",
+    "body": "Dear Liya,\nYou have received  ETB 33,658.19 by transaction number DDY97LJTAA on 2026-04-27 10:51:27 from Dashen Bank SC to your telebirr Account 569396955478 - Meron Desta Desta. Your current balance is ETB 71,954.62.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "DDY97LJTAA",
+      "amount": "33658.19",
+      "balance": "71954.62",
+      "occurred_at": "2026-04-27T10:51:27+03:00"
+    }
+  },
+  {
+    "id": "credit_bank_06",
+    "category": "credit_bank",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2024-11-04T18:34:45+03:00",
+    "body": "Dear Tewodros,\nYou have received  ETB 441.86 by transaction number BK724Y20VV on 2024-11-04 18:34:39 from Abay Bank SC to your telebirr Account 270206299063 - Meron Mengistu Kebede. Your current balance is ETB 6,092.63.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "BK724Y20VV",
+      "amount": "441.86",
+      "balance": "6092.63",
+      "occurred_at": "2024-11-04T18:34:39+03:00"
+    }
+  },
+  {
+    "id": "credit_bank_07",
+    "category": "credit_bank",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2023-03-13T09:04:37+03:00",
+    "body": "Dear Hana,\nYou have received  ETB 479.08 by transaction number ACR33PQNV6 on 2023-03-13 09:04:34 from Berhan Bank SC to your telebirr Account 199782645072 - Almaz Mengistu Desta. Your current balance is ETB 2,813.83.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "ACR33PQNV6",
+      "amount": "479.08",
+      "balance": "2813.83",
+      "occurred_at": "2023-03-13T09:04:34+03:00"
+    }
+  },
+  {
+    "id": "credit_bank_08",
+    "category": "credit_bank",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-10-10T20:56:16+03:00",
+    "body": "Dear Almaz,\nYou have received  ETB 2,925.83 by transaction number DJW0QNLS8N on 2026-10-10 20:55:26 from Commercial Bank of Ethiopia to your telebirr Account 577428539352 - Hana Bekele Haile. Your current balance is ETB 2,130.53.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "DJW0QNLS8N",
+      "amount": "2925.83",
+      "balance": "2130.53",
+      "occurred_at": "2026-10-10T20:55:26+03:00"
+    }
+  },
+  {
+    "id": "credit_bank_09",
+    "category": "credit_bank",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-05-05T09:59:16+03:00",
+    "body": "Dear Liya,\nYou have received  ETB 69,234.54 by transaction number DE78VMAVS0 on 2026-05-05 09:58:18 from Awash International Bank S C to your telebirr Account 588092217827 - Yonas Asfaw Girma. Your current balance is ETB 11,817.41.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "DE78VMAVS0",
+      "amount": "69234.54",
+      "balance": "11817.41",
+      "occurred_at": "2026-05-05T09:58:18+03:00"
+    }
+  },
+  {
+    "id": "credit_bank_10",
+    "category": "credit_bank",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-10-09T15:08:36+03:00",
+    "body": "Dear Abebe,\nYou have received  ETB 6,889.41 by transaction number DJ56ANJMMM on 2026-10-09 15:08:04 from Bank of Abyssinia to your telebirr Account 373710679855 - Almaz Kebede Bekele. Your current balance is ETB 1,751.50.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "DJ56ANJMMM",
+      "amount": "6889.41",
+      "balance": "1751.50",
+      "occurred_at": "2026-10-09T15:08:04+03:00"
+    }
+  },
+  {
+    "id": "credit_generic_01",
+    "category": "credit_generic",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-08-13T14:43:41+03:00",
+    "body": "Dear Dawit \nYour telebirr account has been credited with ETB 98,242.56. Your current telebirr E-Money Account balance is ETB 95,904.71.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "amount": "98242.56",
+      "balance": "95904.71"
+    }
+  },
+  {
+    "id": "credit_generic_02",
+    "category": "credit_generic",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-07-23T20:01:07+03:00",
+    "body": "Dear Saron \nYour telebirr account has been credited with ETB 82,138.72. Your current telebirr E-Money Account balance is ETB 71,697.02.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "amount": "82138.72",
+      "balance": "71697.02"
+    }
+  },
+  {
+    "id": "credit_generic_03",
+    "category": "credit_generic",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-07-05T19:01:52+03:00",
+    "body": "Dear Kidus \nYour telebirr account has been credited with ETB 19,830.37. Your current telebirr E-Money Account balance is ETB 8,442.49.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "amount": "19830.37",
+      "balance": "8442.49"
+    }
+  },
+  {
+    "id": "credit_generic_04",
+    "category": "credit_generic",
+    "kind": "credit",
+    "sender": "127",
+    "received_at": "2026-06-20T11:02:45+03:00",
+    "body": "Dear Meron \nYour telebirr account has been credited with ETB 29,204.52. Your current telebirr E-Money Account balance is ETB 43,414.14.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "amount": "29204.52",
+      "balance": "43414.14"
+    }
+  },
+  {
+    "id": "debit_p2p_01",
+    "category": "debit_p2p",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2026-10-13T10:03:53+03:00",
+    "body": "Dear Tewodros \nYou have transferred ETB 628.40 to Dawit Kebede (2519****7511) on 13/10/2026 10:02:40. Your transaction number is DJM6ESR2G5. The service fee is  ETB 3.48 and  15% VAT on the service fee is ETB 0.52. Your current E-Money Account  balance is ETB 368.44. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/DJM6ESR2G5.\n\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Dawit Kebede",
+      "counterparty_phone": "2519****7511",
+      "transaction_id": "DJM6ESR2G5",
+      "amount": "628.40",
+      "service_fee": "3.48",
+      "vat": "0.52",
+      "balance": "368.44",
+      "occurred_at": "2026-10-13T10:02:40+03:00"
+    }
+  },
+  {
+    "id": "debit_p2p_02",
+    "category": "debit_p2p",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2024-09-24T19:09:00+03:00",
+    "body": "Dear Bereket \nYou have transferred ETB 64,286.81 to Liya Alemu(251985720776) on 24/09/2024 19:08:44. Your transaction number is BIH9REAFN7. The service fee is ETB 5.00. Your current E-Money Account  balance is ETB 9,594.96. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/BIH9REAFN7\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Liya Alemu",
+      "counterparty_phone": "251985720776",
+      "transaction_id": "BIH9REAFN7",
+      "amount": "64286.81",
+      "service_fee": "5.00",
+      "balance": "9594.96",
+      "occurred_at": "2024-09-24T19:08:44+03:00"
+    }
+  },
+  {
+    "id": "debit_p2p_03",
+    "category": "debit_p2p",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2025-02-05T09:37:30+03:00",
+    "body": "Dear Yonas \nYou have transferred ETB 547.28 to HANA GIRMA(251963822924) on 05/02/2025 09:37:16. Your transaction number is CB85PHF3FK. The service fee (including 15% VAT) is  ETB 2.00. Your current E-Money Account  balance is ETB 151.93. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/CB85PHF3FK\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "HANA GIRMA",
+      "counterparty_phone": "251963822924",
+      "transaction_id": "CB85PHF3FK",
+      "amount": "547.28",
+      "service_fee": "2.00",
+      "balance": "151.93",
+      "occurred_at": "2025-02-05T09:37:16+03:00"
+    }
+  },
+  {
+    "id": "debit_p2p_04",
+    "category": "debit_p2p",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2025-01-01T14:36:36+03:00",
+    "body": "Dear Selam \nYou have transferred ETB 59.18 to Yonas Tola(251920271455) on 01/01/2025 13:48:42. Your transaction number is CA401HWRAP. The service fee(including 15% VAT) is ETB 1.00. Your current E-Money Account  balance is ETB 26.61. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/CA401HWRAP\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Yonas Tola",
+      "counterparty_phone": "251920271455",
+      "transaction_id": "CA401HWRAP",
+      "amount": "59.18",
+      "service_fee": "1.00",
+      "balance": "26.61",
+      "occurred_at": "2025-01-01T13:48:42+03:00"
+    }
+  },
+  {
+    "id": "debit_p2p_05",
+    "category": "debit_p2p",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2025-03-07T09:34:04+03:00",
+    "body": "Dear Almaz \nYou have transferred ETB 180.24 to Dawit Haile(251901318208) on 07/03/2025 09:33:57. Your transaction number is CC662D5Z5Q. The service fee is  ETB 1.74 and  15% VAT on the service fee is ETB 0.26. Your current E-Money Account  balance is ETB 621.65. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/CC662D5Z5Q\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Dawit Haile",
+      "counterparty_phone": "251901318208",
+      "transaction_id": "CC662D5Z5Q",
+      "amount": "180.24",
+      "service_fee": "1.74",
+      "vat": "0.26",
+      "balance": "621.65",
+      "occurred_at": "2025-03-07T09:33:57+03:00"
+    }
+  },
+  {
+    "id": "debit_p2p_06",
+    "category": "debit_p2p",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2023-01-05T09:43:53+03:00",
+    "body": "Dear Bereket \nYou have transferred ETB 2,712.39 to DAWIT KEBEDE(251971201677) on 05/01/2023 09:43:47. Your transaction number is AA65TSBUVS. The service fee is ETB 5.00. Your current E-Money Account  balance is ETB 753.07\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "DAWIT KEBEDE",
+      "counterparty_phone": "251971201677",
+      "transaction_id": "AA65TSBUVS",
+      "amount": "2712.39",
+      "service_fee": "5.00",
+      "balance": "753.07",
+      "occurred_at": "2023-01-05T09:43:47+03:00"
+    }
+  },
+  {
+    "id": "debit_p2p_07",
+    "category": "debit_p2p",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2026-10-12T20:18:19+03:00",
+    "body": "Dear Yonas \nYou have transferred ETB 409.32 to Saron Tola (2519****4452) on 12/10/2026 20:17:38. Your transaction number is DJR1W4DPYF. The service fee is  ETB 1.74 and  15% VAT on the service fee is ETB 0.26. Your current E-Money Account  balance is ETB 638.00. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/DJR1W4DPYF.\n\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Saron Tola",
+      "counterparty_phone": "2519****4452",
+      "transaction_id": "DJR1W4DPYF",
+      "amount": "409.32",
+      "service_fee": "1.74",
+      "vat": "0.26",
+      "balance": "638.00",
+      "occurred_at": "2026-10-12T20:17:38+03:00"
+    }
+  },
+  {
+    "id": "debit_p2p_08",
+    "category": "debit_p2p",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2024-09-22T13:01:20+03:00",
+    "body": "Dear Saron \nYou have transferred ETB 230.75 to MERON ALEMU(251988665146) on 22/09/2024 13:01:03. Your transaction number is BIX9UCPQEK. The service fee is ETB 0.81. Your current E-Money Account  balance is ETB 618.45. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/BIX9UCPQEK\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "MERON ALEMU",
+      "counterparty_phone": "251988665146",
+      "transaction_id": "BIX9UCPQEK",
+      "amount": "230.75",
+      "service_fee": "0.81",
+      "balance": "618.45",
+      "occurred_at": "2024-09-22T13:01:03+03:00"
+    }
+  },
+  {
+    "id": "debit_p2p_09",
+    "category": "debit_p2p",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2025-02-04T12:43:51+03:00",
+    "body": "Dear Hana \nYou have transferred ETB 854.66 to Meron Girma(251990391447) on 04/02/2025 12:43:44. Your transaction number is CB60VY5RN1. The service fee (including 15% VAT) is  ETB 2.00. Your current E-Money Account  balance is ETB 160.15. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/CB60VY5RN1\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Meron Girma",
+      "counterparty_phone": "251990391447",
+      "transaction_id": "CB60VY5RN1",
+      "amount": "854.66",
+      "service_fee": "2.00",
+      "balance": "160.15",
+      "occurred_at": "2025-02-04T12:43:44+03:00"
+    }
+  },
+  {
+    "id": "debit_p2p_10",
+    "category": "debit_p2p",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2024-12-31T08:41:29+03:00",
+    "body": "Dear Almaz \nYou have transferred ETB 91.41 to YONAS KEBEDE(251900272475) on 31/12/2024 08:41:22. Your transaction number is BLW02SJLD9. The service fee(including 15% VAT) is ETB 1.00. Your current E-Money Account  balance is ETB 85.38. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/BLW02SJLD9\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "YONAS KEBEDE",
+      "counterparty_phone": "251900272475",
+      "transaction_id": "BLW02SJLD9",
+      "amount": "91.41",
+      "service_fee": "1.00",
+      "balance": "85.38",
+      "occurred_at": "2024-12-31T08:41:22+03:00"
+    }
+  },
+  {
+    "id": "debit_p2p_11",
+    "category": "debit_p2p",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2025-02-18T10:33:16+03:00",
+    "body": "Dear Abebe \nYou have transferred ETB 460.36 to DAWIT ALEMU(251942811388) on 18/02/2025 10:31:53. Your transaction number is CBJ9QUN9SA. The service fee is  ETB 1.74 and  15% VAT on the service fee is ETB 0.26. Your current E-Money Account  balance is ETB 525.63. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/CBJ9QUN9SA\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "DAWIT ALEMU",
+      "counterparty_phone": "251942811388",
+      "transaction_id": "CBJ9QUN9SA",
+      "amount": "460.36",
+      "service_fee": "1.74",
+      "vat": "0.26",
+      "balance": "525.63",
+      "occurred_at": "2025-02-18T10:31:53+03:00"
+    }
+  },
+  {
+    "id": "debit_p2p_12",
+    "category": "debit_p2p",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2023-01-03T19:28:13+03:00",
+    "body": "Dear Dawit \nYou have transferred ETB 4,145.25 to YONAS TADESSE(251973478541) on 03/01/2023 19:28:09. Your transaction number is AA79SEMP5X. The service fee is ETB 5.00. Your current E-Money Account  balance is ETB 795.43\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "YONAS TADESSE",
+      "counterparty_phone": "251973478541",
+      "transaction_id": "AA79SEMP5X",
+      "amount": "4145.25",
+      "service_fee": "5.00",
+      "balance": "795.43",
+      "occurred_at": "2023-01-03T19:28:09+03:00"
+    }
+  },
+  {
+    "id": "debit_p2p_13",
+    "category": "debit_p2p",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2026-10-11T15:18:43+03:00",
+    "body": "Dear Yonas \nYou have transferred ETB 1,917.15 to Dawit Bekele (2519****6966) on 11/10/2026 15:18:05. Your transaction number is DJV7EUNFRS. The service fee is  ETB 3.48 and  15% VAT on the service fee is ETB 0.52. Your current E-Money Account  balance is ETB 8,120.77. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/DJV7EUNFRS.\n\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Dawit Bekele",
+      "counterparty_phone": "2519****6966",
+      "transaction_id": "DJV7EUNFRS",
+      "amount": "1917.15",
+      "service_fee": "3.48",
+      "vat": "0.52",
+      "balance": "8120.77",
+      "occurred_at": "2026-10-11T15:18:05+03:00"
+    }
+  },
+  {
+    "id": "debit_p2p_14",
+    "category": "debit_p2p",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2024-09-19T10:31:21+03:00",
+    "body": "Dear Liya \nYou have transferred ETB 377.01 to Selam Desta(251918419342) on 19/09/2024 10:31:03. Your transaction number is BIC0LQ25KC. The service fee is ETB 0.20. Your current E-Money Account  balance is ETB 438.17. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/BIC0LQ25KC\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "Selam Desta",
+      "counterparty_phone": "251918419342",
+      "transaction_id": "BIC0LQ25KC",
+      "amount": "377.01",
+      "service_fee": "0.20",
+      "balance": "438.17",
+      "occurred_at": "2024-09-19T10:31:03+03:00"
+    }
+  },
+  {
+    "id": "debit_bank_01",
+    "category": "debit_bank",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2023-03-04T09:20:27+03:00",
+    "body": "Dear Abebe\nYou have transferred ETB 5,117.62 successfully from your telebirr account 251963382047 to Bank of Abyssinia account number 16457170 on 04/03/2023 09:20:20. Your telebirr transaction number is AC453RZUC5 and your bank transaction number is . Your current balance is ETB 239.13.  For additional information please call 127 or visit www.ethiotelecom.et.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "AC453RZUC5",
+      "amount": "5117.62",
+      "balance": "239.13",
+      "occurred_at": "2023-03-04T09:20:20+03:00"
+    }
+  },
+  {
+    "id": "debit_bank_02",
+    "category": "debit_bank",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2026-02-19T09:24:23+03:00",
+    "body": "Dear Almaz\nYou have transferred ETB 12,826.85 successfully from your telebirr account 251998852114 to Bank of Abyssinia account number 37929745 on 19/02/2026 09:23:58. Your telebirr transaction number is DBM1KXVT6B and your bank transaction number is . The service fee is  ETB 13.04 and  15% VAT on the service fee is ETB 1.96. Your current balance is ETB 525.11. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/DBM1KXVT6B\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "DBM1KXVT6B",
+      "amount": "12826.85",
+      "service_fee": "13.04",
+      "vat": "1.96",
+      "balance": "525.11",
+      "occurred_at": "2026-02-19T09:23:58+03:00"
+    }
+  },
+  {
+    "id": "debit_bank_03",
+    "category": "debit_bank",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2024-07-04T20:49:25+03:00",
+    "body": "Dear Dawit\nYou have transferred ETB 8,998.12 successfully from your telebirr account 251983934235 to Awash International Bank S C account number 56026124350744 on 04/07/2024 20:49:20. Your telebirr transaction number is BG19AV66BS and your bank transaction number is AWASH-BG19AV66BS. The service fee is ETB 5.00. Your current balance is ETB 2,542.08.  To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/BG19AV66BS\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "BG19AV66BS",
+      "amount": "8998.12",
+      "service_fee": "5.00",
+      "balance": "2542.08",
+      "occurred_at": "2024-07-04T20:49:20+03:00"
+    }
+  },
+  {
+    "id": "debit_bank_04",
+    "category": "debit_bank",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2024-09-24T19:06:59+03:00",
+    "body": "Dear Kidus\nYou have transferred ETB 75.43 successfully from your telebirr account 251920570380 to Bank of Abyssinia account number 63881275 on 24/09/2024 19:06:40. Your telebirr transaction number is BIT9HVLHDH and your bank transaction number is . The service fee is ETB 0.05. Your current balance is ETB 1,409.71.  To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/BIT9HVLHDH\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "BIT9HVLHDH",
+      "amount": "75.43",
+      "service_fee": "0.05",
+      "balance": "1409.71",
+      "occurred_at": "2024-09-24T19:06:40+03:00"
+    }
+  },
+  {
+    "id": "debit_bank_05",
+    "category": "debit_bank",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2024-02-19T09:40:11+03:00",
+    "body": "Dear Liya\nYou have transferred ETB 60,301.96 successfully from your telebirr account 251900030855 to Bank of Abyssinia account number 13274366 on 19/02/2024 09:39:59. Your telebirr transaction number is BBZ669AMRL and your bank transaction number is . Your current balance is ETB 813.95.  To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/BBZ669AMRL\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "BBZ669AMRL",
+      "amount": "60301.96",
+      "balance": "813.95",
+      "occurred_at": "2024-02-19T09:39:59+03:00"
+    }
+  },
+  {
+    "id": "debit_bank_06",
+    "category": "debit_bank",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2025-08-16T17:19:31+03:00",
+    "body": "Dear Hana\nYou have transferred ETB 97,523.47 successfully from your telebirr account 251964825454 to Hibret Bank account number 5260186425348693 on 16/08/2025 17:19:17. Your telebirr transaction number is CHM78N874Q and your bank transaction number is . The service fee is  ETB 13.04 and  15% VAT on the service fee is ETB 1.96. Your current balance is ETB 622.22. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/CHM78N874Q\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "CHM78N874Q",
+      "amount": "97523.47",
+      "service_fee": "13.04",
+      "vat": "1.96",
+      "balance": "622.22",
+      "occurred_at": "2025-08-16T17:19:17+03:00"
+    }
+  },
+  {
+    "id": "debit_bank_07",
+    "category": "debit_bank",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2025-07-14T11:51:27+03:00",
+    "body": "Dear Meron\nYou have transferred ETB 8,685.62 successfully from your telebirr account 251965846905 to Dashen Bank SC account number 3292325058292 on 14/07/2025 11:50:37. Your telebirr transaction number is CGM6E1N0T0 and your bank transaction number is 9923888131001932. The service fee is  ETB 5.22 and  15% VAT on the service fee is ETB 0.78. Your current balance is ETB 383.47. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/CGM6E1N0T0\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "CGM6E1N0T0",
+      "amount": "8685.62",
+      "service_fee": "5.22",
+      "vat": "0.78",
+      "balance": "383.47",
+      "occurred_at": "2025-07-14T11:50:37+03:00"
+    }
+  },
+  {
+    "id": "debit_bank_08",
+    "category": "debit_bank",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2025-02-01T13:44:06+03:00",
+    "body": "Dear Almaz\nYou have transferred ETB 7,167.15 successfully from your telebirr account 251952549692 to Hibret Bank account number 7876038526484405 on 01/02/2025 13:43:52. Your telebirr transaction number is CB68H8P6N9 and your bank transaction number is . The service fee (Including 15% VAT) is ETB 6.00. Your current balance is ETB 200.10. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/CB68H8P6N9\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "CB68H8P6N9",
+      "amount": "7167.15",
+      "service_fee": "6.00",
+      "balance": "200.10",
+      "occurred_at": "2025-02-01T13:43:52+03:00"
+    }
+  },
+  {
+    "id": "debit_merchant_01",
+    "category": "debit_merchant",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2023-12-01T07:53:29+03:00",
+    "body": "Dear Abebe\n You have paid ETB 30.00 for package subscription to 429005753 on 01/12/2023 07:53:24. Your transaction number is  AL13ZUW2SM. Your current balance is ETB 3,342.13.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "AL13ZUW2SM",
+      "amount": "30.00",
+      "balance": "3342.13",
+      "occurred_at": "2023-12-01T07:53:24+03:00"
+    }
+  },
+  {
+    "id": "debit_merchant_02",
+    "category": "debit_merchant",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2026-08-11T15:49:21+03:00",
+    "body": "Dear Liya\nYou have paid ETB 705.25 for goods purchased from 476017 - EXAMPLE TRADING PLC branch1 on 11/08/2026 15:48:34. Your transaction number is  DHM8RZ9Y5P. Your current balance is ETB 7,564.01. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/DHM8RZ9Y5P\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "DHM8RZ9Y5P",
+      "amount": "705.25",
+      "balance": "7564.01",
+      "occurred_at": "2026-08-11T15:48:34+03:00"
+    }
+  },
+  {
+    "id": "debit_merchant_03",
+    "category": "debit_merchant",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2024-09-06T12:28:38+03:00",
+    "body": "Dear Almaz\n You have paid ETB 67.26 for package subscription to 119190418 on 06/09/2024 12:28:16. Your transaction number is  BI43CCQDZ7. Your current balance is ETB 370.04.\nFor any support and information related to telebirr service\nSend SMS to 126 or Contact us via\nTelegram: https://t.me/telebirr \nFacebook: https://facebook.com/telebirr or\nVisit our website :https://www.ethiotelecom.et/telebirr/  \nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "BI43CCQDZ7",
+      "amount": "67.26",
+      "balance": "370.04",
+      "occurred_at": "2024-09-06T12:28:16+03:00"
+    }
+  },
+  {
+    "id": "debit_merchant_04",
+    "category": "debit_merchant",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2024-08-12T12:28:07+03:00",
+    "body": "Dear Hana\nYou have paid ETB 14.48 for Admas Lottery purchased from  Ethiopian National Lottery 0605 on 12/08/2024 12:28:04.Your transaction number is BHY30LJLLU\nYour current telebirr balance is ETB 679.30.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "BHY30LJLLU",
+      "amount": "14.48",
+      "balance": "679.30",
+      "occurred_at": "2024-08-12T12:28:04+03:00"
+    }
+  },
+  {
+    "id": "debit_merchant_05",
+    "category": "debit_merchant",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2026-08-22T08:55:41+03:00",
+    "body": "Dear Abebe\nYou have paid ETB 371.03 for package Monthly Internet Package 12 GB purchase made for 514427636 on 22/08/2026 08:55:20. Your transaction number is  DHC05KKBXS. Your current balance is ETB 1,120.73.To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/DHC05KKBXS\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "DHC05KKBXS",
+      "amount": "371.03",
+      "balance": "1120.73",
+      "occurred_at": "2026-08-22T08:55:20+03:00"
+    }
+  },
+  {
+    "id": "debit_airtime_01",
+    "category": "debit_airtime",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2025-05-10T14:32:26+03:00",
+    "body": "Dear Almaz \nYou have recharged ETB 66.98 airtime for 439873997 on 10/05/2025 14:31:48. Your transaction number is CEG51TV3FX. Your current  balance is  ETB 904.52. \nFor any support and information related to telebirr service\nSend SMS to 126 or Contact us via\nTelegram: https://t.me/telebirr \nFacebook: https://facebook.com/telebirr or\nVisit our website :https://www.ethiotelecom.et/telebirr/  \nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "CEG51TV3FX",
+      "amount": "66.98",
+      "balance": "904.52",
+      "occurred_at": "2025-05-10T14:31:48+03:00"
+    }
+  },
+  {
+    "id": "debit_airtime_02",
+    "category": "debit_airtime",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2023-11-19T11:15:50+03:00",
+    "body": "Dear Selam \nYou have recharged ETB 500.91 airtime for 251967031560 on 19/11/2023 11:15:29. Your transaction number is AKP1EFJJV3. Your current  balance is  ETB 1,114.29. \nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "AKP1EFJJV3",
+      "amount": "500.91",
+      "balance": "1114.29",
+      "occurred_at": "2023-11-19T11:15:29+03:00"
+    }
+  },
+  {
+    "id": "debit_airtime_03",
+    "category": "debit_airtime",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2026-10-03T09:18:43+03:00",
+    "body": "Dear Bereket \nYou have recharged ETB 977.08 airtime for 650286217 on 03/10/2026 09:17:21. Your transaction number is DJ96S5MY1N. Your current  balance is  ETB 883.92. To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/DJ96S5MY1N\nFor any support and information related to telebirr service\nSend SMS to 126 or Contact us via\nTelegram: https://t.me/telebirr \nFacebook: https://facebook.com/telebirr or\nVisit our website :https://www.ethiotelecom.et/telebirr/  \nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "DJ96S5MY1N",
+      "amount": "977.08",
+      "balance": "883.92",
+      "occurred_at": "2026-10-03T09:17:21+03:00"
+    }
+  },
+  {
+    "id": "credit_airtime_01",
+    "category": "credit_airtime",
+    "kind": "ignore",
+    "sender": "127",
+    "received_at": "2026-10-03T09:18:45+03:00",
+    "body": "Dear Customer\nYou have received ETB 863.93 airtime from 251913828488 on 03/10/2026 09:17:21. Your transaction number is DJ08C1VJ8U.\nThank you for using telebirr\nethio telecom",
+    "expected": {}
+  },
+  {
+    "id": "credit_airtime_02",
+    "category": "credit_airtime",
+    "kind": "ignore",
+    "sender": "127",
+    "received_at": "2025-02-21T05:41:58+03:00",
+    "body": "Dear Customer You have received ETB 684.24 airtime from telebirr agent 279268 on 21/02/2025 05:40:51.\nThank you for using telebirr\nEthio telecom",
+    "expected": {}
+  },
+  {
+    "id": "balance_query_01",
+    "category": "balance_query",
+    "kind": "balance",
+    "sender": "127",
+    "received_at": "2024-10-10T13:32:58+03:00",
+    "body": "Dear \nYour telebirr Customer Incentive Account Balance is : ETB 5.40\nCustomer E-Money Account Balance is : ETB 437.03\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "other_balance": "5.40",
+      "balance": "437.03"
+    }
+  },
+  {
+    "id": "balance_query_02",
+    "category": "balance_query",
+    "kind": "balance",
+    "sender": "127",
+    "received_at": "2026-06-03T11:45:36+03:00",
+    "body": "Sorry, You have insufficient balance for the requested transaction. Your account balance is ETB 9,643.85. Please deposit additional amount and try again.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "balance": "9643.85"
+    }
+  },
+  {
+    "id": "balance_query_03",
+    "category": "balance_query",
+    "kind": "balance",
+    "sender": "127",
+    "received_at": "2024-02-03T22:22:56+03:00",
+    "body": "Dear Bereket,\nCongratulations! You have got ETB 51.48 cash-back incentive for paying your telecom service monthly bill by using telebirr. Your current Balance is ETB 59.40.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "amount": "51.48",
+      "balance": "59.40"
+    }
+  },
+  {
+    "id": "balance_query_04",
+    "category": "balance_query",
+    "kind": "balance",
+    "sender": "127",
+    "received_at": "2024-09-17T10:24:24+03:00",
+    "body": "Dear \nYour telebirr Customer Incentive Account Balance is : ETB 8.70\nCustomer E-Money Account Balance is : ETB 682.87\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "other_balance": "8.70",
+      "balance": "682.87"
+    }
+  },
+  {
+    "id": "savings_01",
+    "category": "savings",
+    "kind": "balance",
+    "sender": "127",
+    "received_at": "2024-07-16T20:08:55+03:00",
+    "body": "Dear Bereket\nYou have successfully deposited ETB 1.89 to your Saving Account on 16/07/2024 20:09:48. Your telebirr transaction number is BGV0XD2W2J. Your current Saving balance is ETB 1.69 and Your current telebirr Account balance is ETB 117.43.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "BGV0XD2W2J",
+      "amount": "1.89",
+      "other_balance": "1.69",
+      "balance": "117.43",
+      "occurred_at": "2024-07-16T20:09:48+03:00"
+    }
+  },
+  {
+    "id": "savings_02",
+    "category": "savings",
+    "kind": "balance",
+    "sender": "127",
+    "received_at": "2024-03-24T18:17:11+03:00",
+    "body": "Dear Meron,\nYou have successfully Withdraw ETB 8492.21 from your saving account on 24/03/2024 18:17:02. Your transaction number is\nBCU9EP6A5K. Your current saving balance is ETB 9.42 and Your current e-money account balance is ETB 4,300.23.\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "BCU9EP6A5K",
+      "amount": "8492.21",
+      "other_balance": "9.42",
+      "balance": "4300.23",
+      "occurred_at": "2024-03-24T18:17:02+03:00"
+    }
+  },
+  {
+    "id": "savings_03",
+    "category": "savings",
+    "kind": "balance",
+    "sender": "127",
+    "received_at": "2024-07-16T20:09:00+03:00",
+    "body": "Dear Dawit\nYou have successfully deposited ETB 2.80 from your telebirr account to your Sinq saving account on  2611-05-28 16:10:00 with transaction number BGM2YR2Q5W. Your current saving balance is ETB 7.00.\nThank you for using telebirr \nEthio telecom in partnership with CBE",
+    "expected": {
+      "transaction_id": "BGM2YR2Q5W",
+      "amount": "2.80",
+      "other_balance": "7.00",
+      "occurred_at": "2611-05-28T16:10:00+03:00"
+    }
+  },
+  {
+    "id": "reversal_01",
+    "category": "reversal",
+    "kind": "balance",
+    "sender": "127",
+    "received_at": "2024-02-13T20:33:57+03:00",
+    "body": "Dear Customer\nYour transaction for Package Purchase request with telebirr receipt number BBJ09B0F6T is reversed to your account on  2024-02-13 20:33:25. Your current balance is ETB 8,562.75. Your transaction number BBA47N7B4C is successfully completed. \nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "BBA47N7B4C",
+      "balance": "8562.75",
+      "occurred_at": "2024-02-13T20:33:25+03:00"
+    }
+  },
+  {
+    "id": "reversal_02",
+    "category": "reversal",
+    "kind": "balance",
+    "sender": "127",
+    "received_at": "2022-05-05T21:57:29+03:00",
+    "body": "Dear 251953894096 - Yonas Mengistu Girma\nYour transaction for Package Purchase request with telebirr receipt number 9E59QA493Y is reversed to your account on  2022-05-05 21:57:10. Your current balance is ETB 2,107.18. Your transaction number 9E49GC95NE is successfully completed. \nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "transaction_id": "9E49GC95NE",
+      "balance": "2107.18",
+      "occurred_at": "2022-05-05T21:57:10+03:00"
+    }
+  },
+  {
+    "id": "bonus_01",
+    "category": "bonus",
+    "kind": "ignore",
+    "sender": "127",
+    "received_at": "2026-05-27T18:43:59+03:00",
+    "body": "Dear  Saron\nCongratulations! You have got ETB 628.67 bonus that is used for airtime and package purchase. Your current bonus account balance is ETB 829.66.\nThank you for using telebirr \nEthio telecom",
+    "expected": {}
+  },
+  {
+    "id": "bonus_02",
+    "category": "bonus",
+    "kind": "ignore",
+    "sender": "127",
+    "received_at": "2021-08-23T18:22:17+03:00",
+    "body": "Dear  ALMAZ DESTA\nCongratulations! You have got ETB 31.84 bonus for registering telebirr service. Your current bonus account balance is ETB 68.37.\nThank you for using telebirr \nEthio telecom",
+    "expected": {}
+  },
+  {
+    "id": "pin_error_01",
+    "category": "pin_error",
+    "kind": "ignore",
+    "sender": "127",
+    "received_at": "2026-10-06T20:40:10+03:00",
+    "body": "Sorry, your PIN or password is incorrect. please check and try again.\nFor any support and information related to telebirr service \nSend SMS to 126 or Contact us via\nTelegram: https://t.me/telebirr \nFacebook: https://facebook.com/telebirr or\nVisit our website :https://www.ethiotelecom.et/telebirr/  \nThank you for using telebirr\nEthio telecom",
+    "expected": {}
+  },
+  {
+    "id": "pin_error_02",
+    "category": "pin_error",
+    "kind": "ignore",
+    "sender": "127",
+    "received_at": "2022-11-13T20:42:16+03:00",
+    "body": "Sorry, your PIN or password is incorrect. please check and try again.\nThank you for using telebirr\nEthio telecom",
+    "expected": {}
+  },
+  {
+    "id": "other_01",
+    "category": "other",
+    "kind": "ignore",
+    "sender": "127",
+    "received_at": "2026-05-09T11:25:05+03:00",
+    "body": "Dear customer, \nYou have received 1 point and 1 lottery ticket.Lottery ID: PL8808892469125084.\nEthio telecom \nThank you for being with us.",
+    "expected": {}
+  },
+  {
+    "id": "other_02",
+    "category": "other",
+    "kind": "ignore",
+    "sender": "telebirr",
+    "received_at": "2025-01-05T07:13:05+03:00",
+    "body": "ልዩ ጥቅሎች በቅናሽ!\n\nልዩ የማህበራዊ ሚዲያ ጥቅሎችን በቴሌብር ሱፐርአፕ ላይ ብቻ እስከ 80% ቅናሽ አድርገን አቅርበንልዎታል!\n\nቴሌብር ሱፐርአፕዎን ለማዘመን https://onelink.to/uecbbr ይጠቀሙ!\n\nኢትዮ ቴሌኮም",
+    "expected": {}
+  },
+  {
+    "id": "other_03",
+    "category": "other",
+    "kind": "ignore",
+    "sender": "127",
+    "received_at": "2024-09-11T11:27:01+03:00",
+    "body": "Dear Selam\nYou have been awarded 1 chance to draw an Enkutatesh gift letter for making a telebirr transaction. Currently you have a total of 7 letters. You need addtional 1 more letter to reach Enkutatash Gift. In order to increase your chances of winning the Enkutatesh prize, keep performing telebirr transactions. \nThank you for using telebirr\nEthio telecom",
+    "expected": {}
+  },
+  {
+    "id": "other_04",
+    "category": "other",
+    "kind": "ignore",
+    "sender": "telebirr",
+    "received_at": "2024-12-21T13:08:18+03:00",
+    "body": "እንደልብ በነጻ ያውጉ!\n\nበቴሌብር ኢንጌጅ ያለምንም ኢንተርኔት ክፍያ የቪዲዮ፣ ምስል፣ ድምጽ፣ የጽሁፍ መልዕክት እና ፋይሎችን በመጋራት ማህበራዊ ግንኙነትዎን ያጠናክሩ፤ ቢዝነስዎን ያቀላጥፉ!\n\nየቴሌብር ሱፐርአፕ https://onelink.to/uecbbr ያውርዱ፤ በአገልግሎቱ ይደሰቱ!\n\nኢትዮ ቴሌኮም",
+    "expected": {}
+  },
+  {
+    "id": "other_05",
+    "category": "other",
+    "kind": "ignore",
+    "sender": "127",
+    "received_at": "2026-05-25T15:21:07+03:00",
+    "body": "Dear Tewodros,   \nYour credit request with DEX4X2V0ZM contract number is successful. The credit amount is ETB 6,811.01 and facilitation fee ETB 270.00 with due date 24/06/2026 and the daily fee will be from 0.30% to 0.80% depending on your credit limit. Your current available credit limit ETB 82.61.\nThank you for using telebirr\t\nEthio telecom in partnership with Dashen Bank",
+    "expected": {}
+  },
+  {
+    "id": "other_06",
+    "category": "other",
+    "kind": "ignore",
+    "sender": "telebirr",
+    "received_at": "2026-08-27T12:18:27+03:00",
+    "body": "ውድ ደንበኛችን\n\nየቴሌብር አካውንትዎን ከዲጂታል መታወቂያ (ፋይዳ) ቁጥርዎ ጋር ባሉበት ሆነው በቀላሉ በቴሌብር ሱፐርአፕ ያስተሳስሩ፡፡\nበቴሌብር ሱፐርአፕ ግርጌ ‘መለያ’ (Account) በሚለው አማራጭ ውስጥ ‘ደረጃ ለማሳደግ/ለማስተሳሰር (Fayda NID)’ የሚለውን በመመረጥ ባለ16 አሀዝ የፋይዳ ተለዋጭ ቁጥርዎን (FAN) በማስገባት በቀላሉ ማስተሳሰር ይችላሉ፡፡ \n\nፋይዳ ቁጥርዎን ከቴሌብር አካውንትዎ ጋር ለማስተሳሰር https://bit.ly/NID_Fayda ይጫኑ!\n\nኢትዮ ቴሌኮም",
+    "expected": {}
+  }
+]

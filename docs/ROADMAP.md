@@ -55,8 +55,8 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 
 | # | PR | Acceptance criteria | Status |
 |---|---|---|---|
-| 3.1 | `feat(devices): device enrolment and remote attestation` | The backend verifies the attestation chain against Google's root and revocation list, the nonce, `deviceLocked`, the boot state, the patch level and the signing digest. It issues a 15-minute integrity ticket and quarantines the device on failure. | 🔨 next |
-| 3.2 | `feat(ussd-manager): enrolment and signed command channel` | Keystore device key, pinned TLS, signed long-poll, ticket refresh, and a local journal with crash recovery that never re-executes a command | ⬜ |
+| 3.1 | `feat(devices): device enrolment and remote attestation` | The backend verifies the attestation chain against Google's root and revocation list, the nonce, `deviceLocked`, the boot state, the patch level and the signing digest. It issues a 15-minute integrity ticket and quarantines the device on failure. | ✅ robavelii/escrow#21 |
+| 3.2 | `feat(ussd-manager): enrolment and signed command channel` | Keystore device key, pinned TLS, signed long-poll, ticket refresh, and a local journal with crash recovery that never re-executes a command | 🔨 next |
 | 3.3 | `feat(ussd-manager): Telebirr SMS ingest and parser` | The parser is driven by redacted real fixtures, with a sender-ID filter and inbox re-scan | ⛔ needs 10+ redacted credit, debit and balance SMS samples |
 | 3.4 | `feat(ussd-manager): USSD executor and menu scripts` | The Accessibility-driven `*127#` flow comes from a versioned JSON menu script and aborts on any unexpected prompt. The PIN never leaves the vault. | ⛔ needs recorded `*127#` menu screens, phone model and Android version |
 | 3.5 | `feat(payments): device gateway provider and deposit matcher` | Unique-amount matching. Funding requires an SMS plus a balance delta. A verified Verify.ET reference plus a balance delta also funds, at any amount. Payout evidence is classified as SUCCEEDED, FAILED or UNKNOWN. | ⬜ (after 3.3 and 3.4) |

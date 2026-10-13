@@ -1,0 +1,14 @@
+# Staging's site on the server's shared Caddy, installed as /etc/caddy/sites/escrow.caddy by
+# setup-server.sh. DNS: an A record (DNS only) for escrow-staging.rfh.et; Caddy gets the certificate.
+# The backend has no authentication yet: put access control here before any /v1 endpoint ships.
+
+escrow-staging.rfh.et {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8090
+	log {
+		output file /var/log/caddy/escrow.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+	}
+}

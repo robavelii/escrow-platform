@@ -9,6 +9,7 @@ A test deployment of the backend on a shared ARM64 Ubuntu server, kept apart fro
 | `/opt/escrow/.env` | `POSTGRES_PASSWORD`, generated once on the server, never leaves it |
 | `/opt/escrow/backend.env` | Optional extra backend settings (e.g. `PAYMENTS_TELEBIRR_WALLET_ID`, `DEVICES_ATTESTATION_SIGNING_CERT_SHA256`); empty by default |
 | `/opt/escrow/RELEASE` | Label of the release that is live |
+| `/etc/caddy/sites/escrow.caddy` | `https://escrow-staging.rfh.et` on the server's shared Caddy, which gets the certificate itself; from `escrow.caddy` |
 
 The jar is built off the server (it is architecture-independent); the server only wraps it in a JRE image. A deploy ships nothing but the jar.
 
@@ -35,6 +36,8 @@ A hand deploy is overwritten by the next push to `main`. Flyway does not re-run 
 
 ## Using it
 
+The API is at `https://escrow-staging.rfh.et` (for now only `/actuator/health` and `/actuator/info`). The DNS record is an `A` record for `escrow-staging` in the `rfh.et` Cloudflare zone, set to DNS only. The backend has no authentication yet, so add access control to `escrow.caddy` (or Cloudflare Access) before any `/v1` endpoint ships.
+
 ```bash
 ssh -N -L 8090:127.0.0.1:8090 escrow-staging         # then http://localhost:8090
 ssh escrow-staging /opt/escrow/bin/receive-deploy status
@@ -45,7 +48,7 @@ Reset the database: `ssh escrow-staging 'cd /opt/escrow && docker compose down -
 
 ## Server setup
 
-`setup-server.sh` installs or updates the server-side files and is safe to rerun; rerun it after changing `compose.yml`, `Dockerfile` or `receive-deploy`, since deploys do not ship them. Given a public key, it also authorises that key for CI, restricted to `receive-deploy` (forced command, no forwarding, no pty):
+`setup-server.sh` installs or updates the server-side files and is safe to rerun; rerun it after changing `compose.yml`, `Dockerfile`, `receive-deploy` or `escrow.caddy`, since deploys do not ship them. Given a public key, it also authorises that key for CI, restricted to `receive-deploy` (forced command, no forwarding, no pty):
 
 ```bash
 ssh-keygen -t ed25519 -N "" -C escrow-ci-deploy -f ci_deploy_key

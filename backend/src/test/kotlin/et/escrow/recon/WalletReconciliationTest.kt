@@ -23,6 +23,7 @@ import et.escrow.recon.WalletReconciliation.Companion.inFlightAccount
 import et.escrow.shared.Ids
 import et.escrow.shared.Money
 import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -165,6 +166,7 @@ class WalletReconciliationTest
         }
 
         @Test
+        @Tag("security")
         fun `one centime short pauses payouts and verify-only funding and raises one critical alert`() {
             val wallet = wallet()
             deposit(wallet, "1000.00")
@@ -193,6 +195,39 @@ class WalletReconciliationTest
             assertEquals(ReconStatus.SHORTFALL, recon.reconcile(wallet, ReconTrigger.SCHEDULE).status)
             assertEquals(true to true, paused())
             assertNotEquals(alert.id, openAlerts(wallet).single().id, "a new shortfall after acknowledgement is a new alert")
+        }
+
+        @Test
+        @Tag("security")
+        fun `a device balance that hides a shortfall does not cancel an operator reading that shows it`() {
+            val wallet = wallet()
+            deposit(wallet, "1000.00")
+            Thread.sleep(5)
+            val operatorAt = Instant.now()
+            Thread.sleep(5)
+            val now = Instant.now()
+            // The device says the wallet is whole, and its reading is the most recent one.
+            assertEquals(ReconStatus.MATCHED, observe(wallet, "1000.00", now).status)
+            // An operator read the phone just before and saw money missing: judged on its own, it pauses.
+            val operator = recon.record(wallet, m("700.00"), operatorAt, BalanceSource.OPERATOR, maker, asOf = now)
+            assertEquals(ReconStatus.SHORTFALL, operator.status)
+            assertEquals(m("-300.00"), operator.difference)
+            assertEquals(true to true, paused())
+            // The next cycle sees the device's reading again, but never lifts the pause.
+            assertEquals(ReconStatus.MATCHED, recon.reconcile(wallet, ReconTrigger.SCHEDULE, now).status)
+            assertEquals(true to true, paused())
+        }
+
+        @Test
+        @Tag("security")
+        fun `the scheduled cycle pauses a wallet gone unobserved, and running it again never resumes`() {
+            assertEquals(ReconStatus.MATCHED, observe("recon-main", "0.00").status)
+            val nextCycles = Instant.now().plus(31, ChronoUnit.MINUTES)
+            assertEquals(ReconStatus.STALE, recon.reconcileAll(ReconTrigger.SCHEDULE, nextCycles).single().status)
+            assertEquals(true to true, paused())
+            assertEquals(ReconStatus.MATCHED, observe("recon-main", "0.00", nextCycles).status)
+            recon.reconcileAll(ReconTrigger.SCHEDULE, nextCycles)
+            assertEquals(true to true, paused(), "only two operators resume")
         }
 
         @Test

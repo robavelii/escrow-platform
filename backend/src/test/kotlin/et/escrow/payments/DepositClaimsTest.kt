@@ -14,6 +14,7 @@ import et.escrow.ops.SystemFlag
 import et.escrow.ops.SystemFlags
 import et.escrow.shared.Ids
 import et.escrow.shared.Money
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
@@ -327,6 +328,7 @@ class DepositClaimsTest
         }
 
         @Test
+        @Tag("security")
         fun `while reconciliation has verify-only funding paused, a verified reference needs an operator`() {
             flags.makeSafe(SystemFlag.VERIFY_ONLY_FUNDING_PAUSED, "system:wallet-reconciliation", "wallet short")
             try {

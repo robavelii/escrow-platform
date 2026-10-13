@@ -153,11 +153,39 @@ class PaymentIntents(
         if (intent.status != IntentStatus.SUBMITTED && intent.status != IntentStatus.UNKNOWN) {
             throw IllegalIntentTransitionException(id, intent.status, to)
         }
+        // Once we have lost track of a payout, a provider's FAILED is not enough: see markNotExecuted.
+        if (intent.status == IntentStatus.UNKNOWN &&
+            to == IntentStatus.FAILED
+        ) {
+            throw IllegalIntentTransitionException(id, intent.status, to)
+        }
         val reference = result.providerReference ?: intent.providerReference
         if (intent.providerReference != null && reference != intent.providerReference) throw ProviderReferenceConflictException(id)
         if (to == intent.status && reference == intent.providerReference) return intent
         val details = listOfNotNull(result.detail?.let { "detail" to it }).toMap()
         return move(intent, to, actor, details, reference)
+    }
+
+    /**
+     * UNKNOWN → FAILED: a second operator approved [approvalId] on recorded evidence that the payout was not made. The
+     * database accepts this only with an APPROVED PAYOUT_NOT_EXECUTED request for this intent, used once.
+     */
+    @Transactional
+    fun markNotExecuted(
+        id: UUID,
+        approvalId: UUID,
+        actor: String,
+        evidence: String,
+    ): PaymentIntent {
+        val intent = lock(id)
+        if (intent.status != IntentStatus.UNKNOWN) throw IllegalIntentTransitionException(id, intent.status, IntentStatus.FAILED)
+        return move(
+            intent,
+            IntentStatus.FAILED,
+            actor,
+            mapOf("evidence" to evidence, "approvalId" to approvalId.toString()),
+            approval = approvalId,
+        )
     }
 
     private fun move(
@@ -166,6 +194,7 @@ class PaymentIntents(
         actor: String,
         details: Map<String, String> = emptyMap(),
         providerReference: String? = intent.providerReference,
+        approval: UUID? = null,
     ): PaymentIntent {
         val recordingReference = to == intent.status && providerReference != intent.providerReference
         if (!recordingReference && !IntentTransitions.allowed(intent.status, to)) {
@@ -175,11 +204,13 @@ class PaymentIntents(
             jdbc
                 .sql(
                     """
-                    UPDATE payment_intents SET status = :to, provider_reference = :reference, version = version + 1
+                    UPDATE payment_intents SET status = :to, provider_reference = :reference, version = version + 1,
+                           resolved_by_approval = coalesce(CAST(:approval AS uuid), resolved_by_approval)
                     WHERE id = :id AND version = :version
                     """.trimIndent(),
                 ).param("to", to.name)
                 .param("reference", providerReference)
+                .param("approval", approval)
                 .param("id", intent.id)
                 .param("version", intent.version)
                 .update()

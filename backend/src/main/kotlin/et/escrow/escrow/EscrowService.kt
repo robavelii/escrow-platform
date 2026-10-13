@@ -7,6 +7,7 @@ import et.escrow.ledger.BalanceStrategy
 import et.escrow.ledger.JournalRequest
 import et.escrow.ledger.LedgerService
 import et.escrow.ledger.Posting
+import et.escrow.ops.Limits
 import et.escrow.shared.Ids
 import et.escrow.shared.Money
 import org.springframework.beans.factory.annotation.Value
@@ -35,6 +36,7 @@ class EscrowService(
     private val ledger: LedgerService,
     private val audit: AuditTrail,
     private val json: JsonMapper,
+    private val limits: Limits,
     @param:Value("\${escrow.deposit-window:PT24H}") private val depositWindow: Duration,
 ) {
     @Transactional
@@ -42,6 +44,7 @@ class EscrowService(
         terms: NewAgreement,
         createdBy: String,
     ): EscrowView {
+        limits.checkEscrowAmount(Settlement.of(terms.amount, terms.feeBasisPoints, terms.feePayer).deposit)
         val agreementId = ids.next()
         val escrowId = ids.next()
         jdbc
@@ -115,6 +118,8 @@ class EscrowService(
         if (changed == 1) audit.record(ENTITY, escrowId.toString(), actor, "${party.name}_ACCEPTED")
         val updated = find(escrowId)
         return if (updated.buyerAcceptedAt != null && updated.sellerAcceptedAt != null) {
+            // Accepting commits us to receiving the deposit, so this is where the global exposure limit applies.
+            limits.checkNewExposure(updated.settlement.deposit)
             transition(updated, EscrowEvent.BOTH_ACCEPTED, actor)
         } else {
             updated

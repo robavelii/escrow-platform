@@ -45,6 +45,9 @@ import kotlin.test.fail
         "ledger.snapshots.enabled=false",
         "escrow.timers.enabled=false",
         "escrow.deposit-window=PT1H",
+        // Limits are exercised elsewhere; here they must never interfere with the random amounts.
+        "ops.limits.escrow-amount-max=10000000.00",
+        "ops.limits.global-held-max=100000000000.00",
     ],
 )
 @Import(TestcontainersConfiguration::class)

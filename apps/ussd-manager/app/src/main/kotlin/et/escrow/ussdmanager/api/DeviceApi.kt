@@ -1,5 +1,6 @@
 package et.escrow.ussdmanager.api
 
+import et.escrow.ussdmanager.sms.SmsEvent
 import okhttp3.CertificatePinner
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -211,6 +212,36 @@ class DeviceApi(
             ticket,
         ),
     )
+
+    /** Signed, no ticket: SMS evidence keeps flowing while a ticket is refreshed. The backend dedupes on [SmsEvent.dedupeKey]. */
+    fun smsEvent(
+        signer: RequestSigner,
+        event: SmsEvent,
+    ) {
+        val parsed = event.parsed
+        val fields =
+            JSONObject()
+                .put("kind", parsed.kind.name)
+                .putOpt("amount", parsed.amount)
+                .putOpt("balance", parsed.balance)
+                .putOpt("otherBalance", parsed.otherBalance)
+                .putOpt("transactionId", parsed.transactionId)
+                .putOpt("counterpartyName", parsed.counterpartyName)
+                .putOpt("counterpartyPhone", parsed.counterpartyPhone)
+                .putOpt("serviceFee", parsed.serviceFee)
+                .putOpt("vat", parsed.vat)
+                .putOpt("occurredAt", parsed.occurredAt?.toString())
+        val body =
+            JSONObject()
+                .put("dedupeKey", event.dedupeKey)
+                .put("sender", event.sender)
+                .put("receivedAt", event.receivedAt.toString())
+                .put("body", event.body)
+                .put("timeSuspect", event.timeSuspect)
+                .put("source", event.source.name)
+                .put("parsed", fields)
+        expectOk(call("POST", "events/sms", body, signer, ticket = null))
+    }
 
     fun reportIntegrityFailure(
         signer: RequestSigner,

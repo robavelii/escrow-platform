@@ -1,0 +1,45 @@
+# Staging stack on the shared test server. Installed as /opt/escrow/compose.yml by setup-server.sh;
+# receive-deploy builds escrow-backend:current from a shipped jar and rolls it out. Not for production.
+name: escrow
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: escrow
+      POSTGRES_USER: escrow_migrator
+      # From /opt/escrow/.env, generated once by setup-server.sh.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in /opt/escrow/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U escrow_migrator -d escrow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    image: escrow-backend:current
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Optional per-server overrides (wallet ids, attestation digests, ...), never committed.
+    env_file:
+      - path: backend.env
+        required: false
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/escrow
+      SPRING_DATASOURCE_USERNAME: escrow_migrator
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?set in /opt/escrow/.env}
+      # Staging never moves real money.
+      PAYMENTS_SIMULATED_ENABLED: "true"
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
+    # Loopback only: reach it through an SSH tunnel or a Caddy site on the host.
+    ports:
+      - "127.0.0.1:8090:8080"
+    mem_limit: 1g
+
+volumes:
+  pgdata:

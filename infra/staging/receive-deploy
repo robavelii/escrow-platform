@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Server side of a staging deploy, installed as /opt/escrow/bin/receive-deploy by setup-server.sh.
+# It is also the forced command of the CI deploy key, so that key can do nothing but this.
+#
+#   receive-deploy deploy <label> < app.jar   build escrow-backend:<label>, roll it out, roll back if unhealthy
+#   receive-deploy status                     running release, containers and readiness
+#
+# The Dockerfile and compose.yml are the server's own copies: a deploy ships a jar, never infrastructure.
+set -euo pipefail
+
+ROOT=/opt/escrow
+HEALTH_URL=http://127.0.0.1:8090/actuator/health/readiness
+HEALTH_TIMEOUT=240
+KEEP_IMAGES=3
+MAX_JAR_BYTES=$((400 * 1024 * 1024))
+
+die() { echo "receive-deploy: $*" >&2; exit 1; }
+
+# Under a forced command the client's words arrive in SSH_ORIGINAL_COMMAND.
+read -r -a args <<<"${SSH_ORIGINAL_COMMAND:-$*}"
+if [[ ${args[0]:-} == */receive-deploy || ${args[0]:-} == receive-deploy ]]; then
+    args=("${args[@]:1}")
+fi
+
+compose() { docker compose --project-directory "$ROOT" -f "$ROOT/compose.yml" "$@"; }
+
+healthy() {
+    local deadline=$((SECONDS + HEALTH_TIMEOUT))
+    until curl -fsS --max-time 3 "$HEALTH_URL" >/dev/null 2>&1; do
+        ((SECONDS < deadline)) || return 1
+        sleep 3
+    done
+}
+
+case ${args[0]:-} in
+deploy)
+    label=${args[1]:-}
+    [[ $label =~ ^[A-Za-z0-9._-]{1,64}$ ]] || die "label must match [A-Za-z0-9._-]{1,64}"
+    ;;
+status)
+    echo "release: $(cat "$ROOT/RELEASE" 2>/dev/null || echo none)"
+    compose ps
+    curl -fsS --max-time 3 "$HEALTH_URL" && echo || echo "readiness: DOWN"
+    exit 0
+    ;;
+*)
+    die "usage: receive-deploy deploy <label> < app.jar | receive-deploy status"
+    ;;
+esac
+
+exec 9>"$ROOT/deploy.lock"
+flock -w 600 9 || die "another deploy is still running"
+
+work=$(mktemp -d "$ROOT/incoming.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+head -c $((MAX_JAR_BYTES + 1)) >"$work/app.jar"
+size=$(stat -c %s "$work/app.jar")
+((size > 0 && size <= MAX_JAR_BYTES)) || die "jar is empty or larger than $MAX_JAR_BYTES bytes"
+[[ $(head -c 4 "$work/app.jar" | od -An -tx1 | tr -d ' \n') == 504b0304 ]] || die "not a jar"
+cp "$ROOT/Dockerfile" "$work/Dockerfile"
+
+echo "==> building escrow-backend:$label"
+docker build -q -t "escrow-backend:$label" --label "escrow.release=$label" "$work" >/dev/null
+previous=$(docker image inspect -f '{{.Id}}' escrow-backend:current 2>/dev/null || true)
+previous_label=$(cat "$ROOT/RELEASE" 2>/dev/null || echo none)
+
+echo "==> rolling out $label (was $previous_label)"
+docker tag "escrow-backend:$label" escrow-backend:current
+compose up -d --quiet-pull --remove-orphans
+
+if ! healthy; then
+    echo "!!! $label not ready after ${HEALTH_TIMEOUT}s; last backend logs:" >&2
+    compose logs --no-color --tail 80 backend >&2 || true
+    if [[ -n $previous ]]; then
+        echo "!!! rolling back to $previous_label" >&2
+        docker tag "$previous" escrow-backend:current
+        compose up -d
+        healthy && echo "rolled back to $previous_label" >&2 || echo "rollback is not ready either" >&2
+    fi
+    exit 1
+fi
+
+echo "$label" >"$ROOT/RELEASE"
+
+# Keep the newest few release images (current stays tagged regardless) for manual rollback.
+docker image ls escrow-backend --format '{{.Tag}}' | grep -vx -e current -e '<none>' |
+    tail -n +$((KEEP_IMAGES + 1)) | while read -r tag; do
+    docker image rm "escrow-backend:$tag" >/dev/null 2>&1 || true
+done
+docker image prune -f --filter label=escrow.release >/dev/null
+
+echo "==> $label is live: $(curl -fsS --max-time 3 "$HEALTH_URL")"

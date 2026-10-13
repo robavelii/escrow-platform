@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.simple.JdbcClient
+import java.sql.Timestamp
 import java.util.concurrent.Callable
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -195,5 +196,48 @@ class LedgerServiceTest
             assertEquals(first, ledger.openAccount(cash, AccountType.ASSET, BalanceStrategy.SNAPSHOT))
             assertFailsWith<AccountConflictException> { ledger.openAccount(cash, AccountType.LIABILITY, BalanceStrategy.SNAPSHOT) }
             assertFailsWith<AccountConflictException> { ledger.openAccount(cash, AccountType.ASSET, BalanceStrategy.RUNNING) }
+        }
+
+        @Test
+        fun `a balance as it stood at a moment counts exactly the entries dated by then, whichever snapshot it starts from`() {
+            openAll()
+
+            fun deposit(
+                name: String,
+                amount: String,
+            ) = ledger.post(
+                JournalRequest(
+                    key(name),
+                    "DEPOSIT_VERIFIED",
+                    listOf(Posting.debit(cash, Money.parse(amount)), Posting.credit(buyerHeld, Money.parse(amount))),
+                ),
+            )
+            val first = deposit("as-of-1", "100.00")
+            val second = deposit("as-of-2", "50.00")
+            assertEquals(Money.ZERO, ledger.balanceAsOf(cash, first.createdAt.minusMillis(1)))
+            assertEquals(Money.parse("100.00"), ledger.balanceAsOf(cash, first.createdAt))
+            assertEquals(Money.parse("150.00"), ledger.balanceAsOf(cash, second.createdAt))
+
+            ledger.snapshotBalances()
+            val third = deposit("as-of-3", "25.00")
+            assertEquals(Money.parse("175.00"), ledger.balanceAsOf(cash, third.createdAt), "snapshot plus the entries after it")
+            assertEquals(Money.parse("150.00"), ledger.balanceAsOf(cash, second.createdAt))
+            assertEquals(ledger.balance(cash), ledger.balanceAsOf(cash, third.createdAt.plusSeconds(3600)))
+
+            // A snapshot whose time is earlier than entries it covers (a posting that began just before the snapshot
+            // and committed while it waited for its lock): the entries dated after the moment are taken back out.
+            val account = ledger.findAccount(cash)!!.id
+            jdbc
+                .sql(
+                    """
+                    INSERT INTO ledger_balance_snapshots (account_id, through_seq, debit_minus_credit, created_at)
+                    SELECT :account, max(seq), 17500, :at FROM ledger_entries WHERE account_id = :account
+                    """.trimIndent(),
+                ).param("account", account)
+                .param("at", Timestamp.from(first.createdAt))
+                .update()
+            assertEquals(Money.parse("100.00"), ledger.balanceAsOf(cash, first.createdAt))
+            assertEquals(Money.parse("175.00"), ledger.balanceAsOf(cash, third.createdAt))
+            assertTrue(ledger.auditBalances().none { it.code == cash })
         }
     }

@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.math.BigDecimal
 import java.sql.Timestamp
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -146,6 +147,45 @@ class LedgerService(
                 )
             BalanceStrategy.SNAPSHOT -> normalSide(account, snapshotDebitMinusCredit(account.id))
         }
+    }
+
+    /**
+     * Balance as it stood at [at], in normal-side terms: the entries of transactions that began at or before [at]. For
+     * reconciling against an observation made at [at]. Nothing reaches a wallet's ledger account before it happened in
+     * the wallet, so an entry dated after [at] cannot explain what was observed at [at].
+     *
+     * Starts from the latest snapshot taken by [at] and corrects it both ways, so the result is exact whichever
+     * snapshot is used: entries the snapshot covers but that are dated after [at] are taken out, later entries dated by
+     * [at] are added.
+     */
+    @Transactional(readOnly = true)
+    fun balanceAsOf(
+        code: AccountCode,
+        at: Instant,
+    ): Money {
+        val account = findAccount(code) ?: throw UnknownAccountException(listOf(code))
+        val debitMinusCredit =
+            jdbc
+                .sql(
+                    """
+                    WITH base AS (
+                        SELECT through_seq, debit_minus_credit FROM ledger_balance_snapshots
+                        WHERE account_id = :account AND created_at <= :at ORDER BY through_seq DESC LIMIT 1
+                    )
+                    SELECT coalesce((SELECT debit_minus_credit FROM base), 0)
+                         - coalesce((SELECT sum(CASE side WHEN 'DEBIT' THEN amount ELSE -amount END) FROM ledger_entries
+                                     WHERE account_id = :account AND seq <= coalesce((SELECT through_seq FROM base), 0)
+                                       AND created_at > :at), 0)
+                         + coalesce((SELECT sum(CASE side WHEN 'DEBIT' THEN amount ELSE -amount END) FROM ledger_entries
+                                     WHERE account_id = :account AND seq > coalesce((SELECT through_seq FROM base), 0)
+                                       AND created_at <= :at), 0)
+                    """.trimIndent(),
+                ).param("account", account.id)
+                .param("at", Timestamp.from(at))
+                .query(BigDecimal::class.java)
+                .single()
+                .longValueExact()
+        return normalSide(account, debitMinusCredit)
     }
 
     /**

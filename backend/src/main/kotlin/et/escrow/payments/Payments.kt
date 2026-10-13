@@ -95,6 +95,16 @@ data class PaymentIntent(
     fun toRequest() = PayoutRequest(id, amount, destination)
 }
 
+/**
+ * Published when a payout's outcome changes: it SUCCEEDED, FAILED, or became UNKNOWN. Wallet reconciliation listens, so
+ * the wallet is checked after every payout.
+ */
+data class PayoutSettled(
+    val intentId: UUID,
+    val provider: String,
+    val status: IntentStatus,
+)
+
 open class PaymentException(
     message: String,
 ) : RuntimeException(message)

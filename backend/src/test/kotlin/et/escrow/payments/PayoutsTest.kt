@@ -62,6 +62,7 @@ class PayoutsTest
         private val tx: TransactionTemplate,
         private val flags: SystemFlags,
         private val limits: Limits,
+        private val settlement: PayoutSettlement,
     ) {
         private val tag = Ids.newId().toString().takeLast(12)
         private val buyer = "user:buyer-$tag"
@@ -421,7 +422,7 @@ class PayoutsTest
                     escrows,
                     intents,
                     PaymentProviders(emptyList()),
-                    PayoutSettlement(intents, escrows, limits),
+                    settlement,
                     flags,
                     limits,
                     3,

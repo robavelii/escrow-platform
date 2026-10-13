@@ -219,6 +219,7 @@ class Limits(
                 Limit.ESCROW_AMOUNT_MAX to "100000.00",
                 Limit.DAILY_PAYOUT_MAX to "1000000.00",
                 Limit.GLOBAL_HELD_MAX to "10000000.00",
+                Limit.VERIFY_ONLY_CAP to "2000.00",
             )
     }
 }

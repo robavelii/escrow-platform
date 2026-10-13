@@ -4,19 +4,22 @@ on:
   pull_request:
     paths:
       - "backend/**"
+      - "infra/staging/**"
       - ".github/workflows/backend.yml"
   push:
     branches: [main]
     paths:
       - "backend/**"
+      - "infra/staging/**"
       - ".github/workflows/backend.yml"
 
 permissions:
   contents: read
 
+# Superseded PR runs are cancelled; main runs queue, so a deploy is never cut off halfway.
 concurrency:
   group: backend-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
@@ -52,3 +55,49 @@ jobs:
             backend/build/reports/tests/
             backend/build/test-results/
           retention-days: 7
+
+      - name: Keep the boot jar for the deploy job
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: cp "$(find build/libs -name '*.jar' ! -name '*-plain.jar' -print -quit)" build/app.jar
+
+      - name: Upload the boot jar
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: backend-jar
+          path: backend/build/app.jar
+          retention-days: 7
+
+  # Ships the jar the build job just tested to the staging server (infra/staging/README.md).
+  # The key can only run receive-deploy there, which rolls back if the new release is not ready.
+  deploy:
+    name: Deploy to staging
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: backend-jar
+
+      - name: Deploy
+        env:
+          STAGING_HOST: ${{ secrets.STAGING_HOST }}
+          STAGING_KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
+          STAGING_SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077 && printf '%s\n' "$STAGING_SSH_KEY" > ~/.ssh/staging)
+          printf '%s\n' "$STAGING_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host escrow-staging
+            HostName $STAGING_HOST
+            User ubuntu
+            IdentityFile ~/.ssh/staging
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          EOF
+          infra/staging/deploy.sh --jar app.jar --label "main-${GITHUB_SHA::12}"

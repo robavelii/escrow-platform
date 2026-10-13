@@ -19,6 +19,8 @@ SPRING_DATASOURCE_PASSWORD=<your POSTGRES_PASSWORD> \
 ./gradlew ktlintFormat                                # auto-format
 ```
 
+Pushes to `main` deploy to a staging server, and `../infra/staging/deploy.sh` deploys your working tree there; see [infra/staging](../infra/staging/README.md).
+
 Database credentials have no defaults anywhere in the code. Tests do not need them, because Testcontainers starts its own database.
 
 ## Layout

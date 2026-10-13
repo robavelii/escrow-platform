@@ -4,6 +4,8 @@ This is the ordered, PR-sized build plan. Each item is one pull request: it is b
 
 The design behind it lives in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md), [`DEVICE_GATEWAY_PLAN.md`](DEVICE_GATEWAY_PLAN.md) and [`VERIFY_ET_PLAN.md`](VERIFY_ET_PLAN.md).
 
+Security testing runs alongside this plan: build-time gates now, and a pre-go-live campaign once Phases 3 and 4 are merged. See [`SECURITY_TESTING_ROADMAP.md`](SECURITY_TESTING_ROADMAP.md), tracked in robavelii/escrow#25. Each remaining item also carries the security tests listed there in §4.1.
+
 ## How work moves
 
 1. The **next unticked, unblocked item** is always the one in progress.

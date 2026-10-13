@@ -108,6 +108,8 @@ data class NewAgreement(
     val inspectionHours: Int,
     val termsVersion: String,
     val payoutDestination: String,
+    /** Where a refund goes. Without one, a refund waits for an operator instead of being paid out automatically. */
+    val refundDestination: String? = null,
 ) {
     init {
         require(buyerId != sellerId) { "buyer and seller must differ" }
@@ -116,6 +118,7 @@ data class NewAgreement(
         require(inspectionHours in 1..720) { "inspection window must be 1..720 hours" }
         require(description.isNotBlank()) { "description is required" }
         require(payoutDestination.isNotBlank()) { "payout destination is required" }
+        require(refundDestination == null || refundDestination.isNotBlank()) { "refund destination must not be blank" }
     }
 }
 
@@ -152,6 +155,7 @@ data class EscrowView(
     val sellerId: String,
     val settlement: Settlement,
     val payoutDestination: String,
+    val refundDestination: String?,
     val buyerAcceptedAt: Instant?,
     val sellerAcceptedAt: Instant?,
     val deliveryDeadline: Instant,

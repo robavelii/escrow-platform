@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class SimulatedMode {
     /** Pays and answers SUCCEEDED. */
@@ -38,7 +39,8 @@ data class SimulatedPayout(
  * An in-memory provider for development and tests. It never moves real money.
  *
  * It keeps its own provider-side books, so a test can check what the provider actually paid, independently of what our
- * database believes. Each submission behaves according to the mode [script]ed for its reference, or [defaultMode].
+ * database believes. Each submission behaves according to the mode [script]ed for its reference, then for its
+ * destination, then [defaultMode].
  * Submissions are idempotent on the reference, like a real provider's idempotency key: a repeat returns the original
  * outcome and never pays twice.
  */
@@ -49,7 +51,9 @@ class SimulatedProvider(
     override val capabilities: ProviderCapabilities = CAPABILITIES,
 ) : PaymentProvider {
     private val scripts = ConcurrentHashMap<String, SimulatedMode>()
+    private val destinationScripts = ConcurrentHashMap<PayoutDestination, SimulatedMode>()
     private val books = ConcurrentHashMap<String, SimulatedPayout>()
+    private val calls = ConcurrentHashMap<String, AtomicInteger>()
 
     /** Makes the payout with [reference] behave as [mode], whatever the default. */
     fun script(
@@ -59,12 +63,21 @@ class SimulatedProvider(
         scripts[reference] = mode
     }
 
+    /** Makes every payout to [destination] behave as [mode], unless its reference has its own script. */
+    fun script(
+        destination: PayoutDestination,
+        mode: SimulatedMode,
+    ) {
+        destinationScripts[destination] = mode
+    }
+
     override fun submitPayout(request: PayoutRequest): ProviderResult {
+        calls.computeIfAbsent(request.reference) { AtomicInteger() }.incrementAndGet()
         if (!latency.isZero) Thread.sleep(latency)
         if (!capabilities.canPayOut(request.destination, request.amount)) {
             return ProviderResult(ProviderStatus.FAILED, detail = "destination or amount not supported")
         }
-        val mode = scripts[request.reference] ?: defaultMode
+        val mode = scripts[request.reference] ?: destinationScripts[request.destination] ?: defaultMode
         if (mode == SimulatedMode.TIMEOUT && !books.containsKey(request.reference)) throw ProviderTimeoutException(name, request.reference)
         var received = false
         val payout =
@@ -104,6 +117,9 @@ class SimulatedProvider(
             payout.copy(status = if (succeeded) ProviderStatus.SUCCEEDED else ProviderStatus.FAILED)
         } ?: throw IllegalArgumentException("no payout with reference $reference")
     }
+
+    /** How many times a payout with [reference] was submitted, whatever happened to each call. */
+    fun submissions(reference: String): Int = calls[reference]?.get() ?: 0
 
     /** Everything the provider has recorded, including refused payouts. */
     fun payouts(): List<SimulatedPayout> = books.values.toList()

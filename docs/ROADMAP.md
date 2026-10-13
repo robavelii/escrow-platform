@@ -56,11 +56,11 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 | # | PR | Acceptance criteria | Status |
 |---|---|---|---|
 | 3.1 | `feat(devices): device enrolment and remote attestation` | The backend verifies the attestation chain against Google's root and revocation list, the nonce, `deviceLocked`, the boot state, the patch level and the signing digest. It issues a 15-minute integrity ticket and quarantines the device on failure. | ✅ robavelii/escrow#21 |
-| 3.2 | `feat(ussd-manager): enrolment and signed command channel` | Keystore device key, pinned TLS, signed long-poll, ticket refresh, and a local journal with crash recovery that never re-executes a command | 🔨 next |
+| 3.2 | `feat(ussd-manager): enrolment and signed command channel` | Keystore device key, pinned TLS, signed long-poll, ticket refresh, and a local journal with crash recovery that never re-executes a command | ✅ robavelii/escrow#22 |
 | 3.3 | `feat(ussd-manager): Telebirr SMS ingest and parser` | The parser is driven by redacted real fixtures, with a sender-ID filter and inbox re-scan | ⛔ needs 10+ redacted credit, debit and balance SMS samples |
-| 3.4 | `feat(ussd-manager): USSD executor and menu scripts` | The Accessibility-driven `*127#` flow comes from a versioned JSON menu script and aborts on any unexpected prompt. The PIN never leaves the vault. | ⛔ needs recorded `*127#` menu screens, phone model and Android version |
+| 3.4 | `feat(ussd-manager): USSD executor and menu scripts` | The Accessibility-driven `*127#` flow comes from a versioned JSON menu script and aborts on any unexpected prompt. The PIN never leaves the vault. | ⛔ needs recorded `*127#` menu screens |
 | 3.5 | `feat(payments): device gateway provider and deposit matcher` | Unique-amount matching. Funding requires an SMS plus a balance delta. A verified Verify.ET reference plus a balance delta also funds, at any amount. Payout evidence is classified as SUCCEEDED, FAILED or UNKNOWN. | ⬜ (after 3.3 and 3.4) |
-| 3.6 | `feat(recon): continuous wallet reconciliation and auto-pause` | Wallet balance is compared with the ledger every 15 minutes and after each payout. A mismatch pauses payouts and verify-only funding, and raises an alert. | ⬜ |
+| 3.6 | `feat(recon): continuous wallet reconciliation and auto-pause` | Wallet balance is compared with the ledger every 15 minutes and after each payout. A mismatch pauses payouts and verify-only funding, and raises an alert. | 🔨 next |
 | 3.7 | `feat(payments): Verify.ET payout evidence` | A debit-SMS transaction ID is verified through Verify.ET (amount, receiver = locked payout destination) before SUCCEEDED. The `UNKNOWN` resolver verifies any late transaction ID, still never re-dials, and never treats a missing receipt as non-execution. See VERIFY_ET_PLAN §5. | ⬜ (after 3.5) |
 
 ## Phase 4: Identity, API and user interfaces
@@ -94,7 +94,7 @@ These start only after the demo, once the web app (4.6) has run with real users.
 
 ## Owner inputs that unblock Phase 3
 
-- [ ] Phone model, Android version and security patch level
+- [x] Phone model, Android version and security patch level: Pixel 7a (`lynx`), Android 17, patch 2026-09-05
 - [ ] 10+ redacted Telebirr SMS samples each for credit, debit and balance
 - [ ] Recorded `*127#` menu screens (text) for balance, send money and transaction history
 

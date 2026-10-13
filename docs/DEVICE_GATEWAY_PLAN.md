@@ -148,7 +148,7 @@ The resolver never re-dials. It works through these steps in order:
 | Concern | Choice |
 |---|---|
 | Language / UI | Kotlin, Jetpack Compose. `minSdk 29` (Android 10), `targetSdk` current. |
-| Persistence | Room (SQLite, WAL) for the journal; SQLCipher with a Keystore-wrapped key for at-rest encryption |
+| Persistence | The command journal is an append-only file. Each record is AES-256-GCM-encrypted under a Keystore key and fsync'd, with a torn tail cut off on replay (see [`DEVICE_API.md`](DEVICE_API.md)). Room with SQLCipher stays an option for richer local data (SMS, balances) in 3.3. |
 | Networking | OkHttp. A `network_security_config` blocks cleartext and pins the backend certificate (with a backup pin). |
 | Keys and secrets | Android Keystore, **StrongBox** where the hardware supports it. A non-exportable Ed25519/ECDSA device key. The PIN is wrapped with an AES-GCM key that requires recent user authentication (`setUserAuthenticationParameters`) or an unlocked device. |
 | Device attestation | **Android Key Attestation** at enrolment **and on every launch** (see *Boot integrity gate* below). The backend verifies the certificate chain, a hardware-backed key, a locked bootloader (`deviceLocked = true`, `verifiedBootState = VERIFIED`) and the app signing certificate digest. Enrolment is refused otherwise. |
@@ -215,7 +215,7 @@ The bootloader on the target phone is locked. The app proves that again **every 
 | `SmsReceiver` | `SMS_RECEIVED` broadcast filtered to the Telebirr sender ID, with a periodic inbox re-scan (`READ_SMS`) |
 | `UssdExecutor` | **Primary:** `AccessibilityService` that reads the USSD dialog from the phone/dialer app and fills inputs and buttons step by step (the technique the former Hover SDK used). **Probe first:** `TelephonyManager.sendUssdRequest` works only for single-step codes such as balance checks. |
 | `MenuScript` | The Telebirr menu tree as **data** (JSON: expected prompt regex → input), downloaded from the backend and versioned. Any unexpected prompt aborts the session before the PIN step, or marks UNKNOWN after it. |
-| `Journal` | Room/SQLite with WAL. States: `RECEIVED → VERIFIED → STARTED → USSD_DONE → CONFIRMED → REPORTED`. |
+| `Journal` | Append-only encrypted file (above). States: `RECEIVED → VERIFIED → STARTED → USSD_DONE → CONFIRMED → REPORTED`, or `→ REJECTED → REPORTED`. Replayed on every start; crash recovery never re-executes. |
 | `Heartbeat` | Every 30 s: battery, charging state, signal strength, SIM state, last balance, app and menu-script version, queue depth |
 | `PinVault` | PIN encrypted with a Keystore-backed key. It is decrypted only inside `UssdExecutor`, and never logged, sent or shown. |
 

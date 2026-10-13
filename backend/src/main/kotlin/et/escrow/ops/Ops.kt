@@ -17,6 +17,12 @@ enum class SystemFlag(
 
     /** When false, nothing is sent to Verify.ET: deposit-by-reference claims queue and other paths carry deposits. */
     VERIFY_ET_ENABLED("verify_et_enabled", safeValue = false),
+
+    /**
+     * When true, a verified reference alone never funds an escrow: every such claim goes to review. Wallet
+     * reconciliation sets it, together with [PAYOUTS_PAUSED], when the wallet does not hold what the ledger says.
+     */
+    VERIFY_ONLY_FUNDING_PAUSED("verify_only_funding_paused", safeValue = true),
 }
 
 /** Limits on money in motion. Values are seeded once from configuration; later changes need maker-checker. */
@@ -35,6 +41,28 @@ enum class Limit(
     /** The largest deposit a verified reference alone may fund; above it, an operator corroborates (VERIFY_ET_PLAN §4). */
     VERIFY_ONLY_CAP("verify-only-cap"),
 }
+
+enum class AlertSeverity { WARNING, CRITICAL }
+
+/** Something an operator must look at. One alert stays open per [kind] and [subject] until it is acknowledged. */
+data class Alert(
+    val id: UUID,
+    val kind: String,
+    val subject: String,
+    val severity: AlertSeverity,
+    val message: String,
+    val details: Map<String, Any?>,
+    val raisedAt: Instant,
+    val lastSeenAt: Instant,
+    val occurrences: Int,
+    val acknowledgedBy: String?,
+    val acknowledgedAt: Instant?,
+    val note: String?,
+)
+
+class AlertNotFoundException(
+    id: UUID,
+) : OpsException("alert $id not found")
 
 enum class ApprovalStatus { PENDING, APPROVED, REJECTED, CANCELLED }
 

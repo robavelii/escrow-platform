@@ -5,6 +5,8 @@ import et.escrow.escrow.EscrowService
 import et.escrow.escrow.EscrowState
 import et.escrow.ops.Limit
 import et.escrow.ops.Limits
+import et.escrow.ops.SystemFlag
+import et.escrow.ops.SystemFlags
 import et.escrow.shared.Ids
 import et.escrow.shared.Money
 import org.slf4j.LoggerFactory
@@ -122,6 +124,8 @@ data class MatchContext(
     val wallet: ReceivingWallet?,
     val verifyOnlyCap: Money,
     val now: Instant,
+    /** Reconciliation found the wallet short (or could not check it): a verified reference alone must not fund. */
+    val verifyOnlyPaused: Boolean = false,
 )
 
 /**
@@ -182,7 +186,14 @@ object DepositMatcher {
         }
         // 5. Never confirmed by anyone before.
         if (evidence.firstConfirmation != true) return MatchDecision.Review("confirmed_elsewhere", "the receipt was confirmed before")
-        // Corroboration policy: above the cap, a verified reference alone is not enough.
+        // Corroboration policy: while reconciliation has verify-only funding paused, or above the cap, a verified
+        // reference alone is not enough.
+        if (context.verifyOnlyPaused) {
+            return MatchDecision.Review(
+                "verify_only_paused",
+                "verify-only funding is paused by wallet reconciliation; an operator must confirm the wallet balance",
+            )
+        }
         if (evidence.amount > context.verifyOnlyCap) {
             return MatchDecision.Review(
                 "above_verify_only_cap",
@@ -251,6 +262,7 @@ class DepositClaims(
     private val tx: TransactionTemplate,
     private val escrows: EscrowService,
     private val limits: Limits,
+    private val flags: SystemFlags,
     private val audit: AuditTrail,
     private val verifiers: List<ReferenceVerifier>,
     @Value("\${payments.telebirr.wallet-id:}") walletId: String,
@@ -448,6 +460,8 @@ class DepositClaims(
                 wallet = wallet,
                 verifyOnlyCap = limits.get(Limit.VERIFY_ONLY_CAP),
                 now = asOf,
+                // Under a SHARE lock: a pause committed before this decision is seen, one in progress waits for it.
+                verifyOnlyPaused = flags.lockedValue(SystemFlag.VERIFY_ONLY_FUNDING_PAUSED),
             )
         return when (val decision = DepositMatcher.decide(evidence, context)) {
             MatchDecision.Fund -> {

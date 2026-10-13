@@ -13,6 +13,7 @@ import et.escrow.shared.Money
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.stereotype.Service
@@ -54,6 +55,7 @@ class PayoutSettlement(
     private val intents: PaymentIntents,
     private val escrows: EscrowService,
     private val limits: Limits,
+    private val events: ApplicationEventPublisher,
 ) {
     @Transactional
     fun apply(
@@ -64,6 +66,17 @@ class PayoutSettlement(
         val intent = intents.lock(intentId)
         if (intent.status.terminal) return intent.status
         if (intent.status == IntentStatus.PENDING) throw IllegalIntentTransitionException(intentId, intent.status, IntentStatus.UNKNOWN)
+        val after = settle(intent, observation, actor)
+        if (after != intent.status) events.publishEvent(PayoutSettled(intentId, intent.provider, after))
+        return after
+    }
+
+    private fun settle(
+        intent: PaymentIntent,
+        observation: Observation,
+        actor: String,
+    ): IntentStatus {
+        val intentId = intent.id
         val result = (observation as? Observation.Answer)?.result
         return when (result?.status) {
             ProviderStatus.SUCCEEDED -> {
@@ -109,6 +122,7 @@ class PayoutSettlement(
         intents.markNotExecuted(intentId, approval.id, actor, evidence)
         escrows.payoutFailed(intent.escrowId, intentId, intent.provider, actor, "not executed: $evidence")
         limits.releasePayout(intent.amount, intent.submittedAt!!)
+        events.publishEvent(PayoutSettled(intentId, intent.provider, IntentStatus.FAILED))
     }
 
     private companion object {

@@ -72,7 +72,11 @@ class WalletReconciliation(
                 TransactionDefinition.PROPAGATION_REQUIRES_NEW
         }
 
-    /** Records a balance seen at [observedAt] and reconciles the wallet against it, in the same transaction. */
+    /**
+     * Records a balance seen at [observedAt] and reconciles the wallet against that balance, in the same transaction.
+     * Each observation is judged on its own, not only the latest: an operator's reading that shows a shortfall still
+     * pauses even if the device has since reported a balance that hides it.
+     */
     @Transactional
     fun record(
         wallet: String,
@@ -115,7 +119,7 @@ class WalletReconciliation(
                     "source" to source.name,
                 ),
         )
-        return reconcileIn(wallet, ReconTrigger.OBSERVATION, asOf)
+        return reconcileIn(wallet, ReconTrigger.OBSERVATION, asOf, BalanceObservation(id, wallet, balance, observedAt, source, observedBy))
     }
 
     /** Reconciles one wallet against its latest observation, in a transaction of its own. */
@@ -160,10 +164,12 @@ class WalletReconciliation(
             .optional()
             .orElse(null)
 
+    /** Reconciles [wallet] against [recorded], or against its latest observation when there is none. */
     private fun reconcileIn(
         wallet: String,
         trigger: ReconTrigger,
         asOf: Instant,
+        recorded: BalanceObservation? = null,
     ): Reconciliation {
         // One reconciliation per wallet at a time, so results are recorded in the order they were computed.
         jdbc
@@ -171,7 +177,7 @@ class WalletReconciliation(
             .param("key", "wallet-reconciliation:$wallet")
             .query()
             .singleValue()
-        val observation = latestObservation(wallet)
+        val observation = recorded ?: latestObservation(wallet)
         if (observation == null || observation.observedAt < asOf.minus(maxObservationAge)) {
             val stale = insert(wallet, trigger, ReconStatus.STALE, null, null, null, asOf)
             val since = observation?.observedAt?.toString() ?: "ever"

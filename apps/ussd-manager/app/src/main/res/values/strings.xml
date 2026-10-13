@@ -6,5 +6,6 @@
     <string name="gate_denied_body">This device failed its integrity check. The app stays locked until an operator investigates.</string>
     <string name="gate_allowed_title">Device integrity verified</string>
     <string name="gate_allowed_body">Local checks passed. Remote attestation and payment commands are not enabled in this build.</string>
-    <string name="gate_details_header">Failed checks (debug builds only)</string>
+    <string name="gate_details_header">Failed checks (debug and test builds only)</string>
+    <string name="gate_test_build">TEST BUILD: USB debugging allowed. Cannot enrol with the backend.</string>
 </resources>

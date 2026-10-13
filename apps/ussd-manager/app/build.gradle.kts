@@ -30,6 +30,7 @@ android {
         buildConfigField("String", "DEVICE_API_BASE_URL", "\"$deviceApiBaseUrl\"")
         buildConfigField("String", "DEVICE_API_PINS", "\"$deviceApiPins\"")
         buildConfigField("String", "COMMAND_PUBLIC_KEY", "\"$commandPublicKey\"")
+        buildConfigField("boolean", "ADB_TEST_BUILD", "false")
     }
 
     buildTypes {
@@ -37,6 +38,16 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // The release build for testing on a phone over USB: identical to release except that USB debugging does not
+        // fail the gate and failed checks are shown. Its own application id keeps it apart from the real app, and the
+        // backend's attestation policy pins the real id, so this build can never enrol in production.
+        create("adbTest") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".adbtest"
+            versionNameSuffix = "-adbtest"
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "ADB_TEST_BUILD", "true")
         }
     }
 

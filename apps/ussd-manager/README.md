@@ -19,7 +19,17 @@ The gate runs on every launch, on every return to the foreground and every 15 mi
 Consequences:
 
 - **Debug builds always show "Access denied"**, because they are debuggable and unpinned. That is intended.
-- **A release build only opens when the phone's USB debugging is off.** Use debug builds and unit tests for development.
+- **A release build only opens when the phone's USB debugging is off.** Use debug builds and unit tests for development, and the `adbTest` build below for testing on a phone.
+
+### The `adbTest` build (on-device testing over USB)
+
+`./gradlew assembleAdbTest` builds a minified, non-debuggable release in which **USB debugging does not fail the gate** and failed checks are shown on screen, so it can be installed and driven over `adb`. Every other check is unchanged. It is never a production build:
+
+- Its application id is `et.escrow.ussdmanager.adbtest`. The backend's attestation policy pins `et.escrow.ussdmanager` and the release signing certificate, so it can never enrol.
+- It installs next to the real app and shows a "TEST BUILD" banner.
+- `scripts/verify-release-apk.sh` rejects it, and CI only builds `assembleRelease`.
+
+Sign it with a separate test key, never the release key, and pin that key's certificate when building it.
 
 ## Commands
 

@@ -184,14 +184,16 @@ Rank the options by how realistic and how safe they are, and pursue A and B in p
 | **C** | **Bank escrow/trust account** with a partner bank | Transfer with a reference | Bank transfer | Long-term custody model |
 | **D** | **Operator-assisted manual payout** with maker-checker | — | Manual | Prototype fallback and break-glass. Does not scale; must not be on the main path. |
 | **E** | **Dedicated Android device gateway** (our own Telebirr wallet; SMS for deposits, automated USSD for payouts) | SMS + balance check, unique-amount matching | USSD via the device agent | **Prototype/demo rail only.** It doesn't scale, and it is a hot wallet (holds the PIN). See `DEVICE_GATEWAY_PLAN.md`. Replaced by A or B after the demo. |
+| **E′** | **Reference verification** (Verify.ET; non-custodial, moves no money) | The payer submits the provider's transaction number, which is verified against the provider's receipt | — (evidence only: verifies payout transaction IDs) | Secondary evidence source for E and D. It is a `ReferenceVerifier`, not a `PaymentProvider`. See `VERIFY_ET_PLAN.md`. |
 
 **Deposit attribution:**
 
 1. Provider checkout with the order reference embedded, confirmed by a status lookup.
-2. A bank narration reference.
-3. Unique-amount jitter as the last resort, prototype only.
+2. A payer-submitted transaction reference, verified against the provider's own receipt (Tier E′), with receiver, amount, time and first-use checks.
+3. A bank narration reference.
+4. Unique-amount jitter as the last resort, prototype only.
 
-SMS receipts are hints, never evidence.
+SMS receipts and screenshots are hints, never evidence. A receipt fetched from the provider by reference is evidence, but on its own it is not proof of settlement.
 
 ---
 
@@ -459,3 +461,4 @@ com.<org>.escrow
 - PDPP No. 1321/2024, analysis: https://cipit.org/?p=3121
 - ArifPay NBE licence (news): https://www.thereporterethiopia.com/article/central-bank-grants-arifpay-first-fintech-license
 - Spring Modulith (module verification, event publication registry): https://docs.spring.io/spring-modulith/reference/
+- Verify.ET API (reference verification): https://verify.et/docs/api; Verify Checkout: https://checkout.verify.et/docs

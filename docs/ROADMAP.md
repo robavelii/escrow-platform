@@ -2,7 +2,7 @@
 
 This is the ordered, PR-sized build plan. Each item is one pull request: it is branched from the latest `main`, merges with green CI, and ticks its box here in the same PR.
 
-The design behind it lives in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) and [`DEVICE_GATEWAY_PLAN.md`](DEVICE_GATEWAY_PLAN.md).
+The design behind it lives in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md), [`DEVICE_GATEWAY_PLAN.md`](DEVICE_GATEWAY_PLAN.md) and [`VERIFY_ET_PLAN.md`](VERIFY_ET_PLAN.md).
 
 ## How work moves
 
@@ -47,6 +47,9 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 | 2.2 | `feat(payments): payout worker and UNKNOWN resolver` | `SUBMITTED` is committed before the provider call. Any timeout or error leads to `UNKNOWN`. The resolver only looks up and never resubmits. A crash after `SUBMITTED` recovers without a duplicate. | ⬜ |
 | 2.3 | `feat(payments): event inbox and API idempotency keys` | Deduplicated inbox for provider and device events. `Idempotency-Key` on every mutating endpoint. | ⬜ |
 | 2.4 | `feat(ops): limits, kill switch and maker-checker` | Per-escrow, daily and global limits. `payouts_paused` is checked inside the payout transaction. Two-person approval is enforced by the database. | ⬜ |
+| 2.5 | `feat(payments): Verify.ET client and reference-verification port` | A `ReferenceVerifier` port, kept separate from `PaymentProvider` because it moves no money. A `VerifyEtClient` with a scoped key read from `VERIFY_ET_API_KEY` (no default, never logged), `Idempotency-Key` = claim ID, `waitMs` plus a status poller, and Resilience4j. Every error code maps to "not yet verified", never to success. A `verify_et_enabled` kill switch. WireMock contract tests built from synthetic fixtures. See VERIFY_ET_PLAN §3. | ⬜ |
+| 2.6 | `feat(payments): deposit-by-reference funding` | `deposit_claims` with `UNIQUE (provider, reference)`. The matcher enforces every check in VERIFY_ET_PLAN §4: receiver is our wallet, exact amount, receipt time after `AWAITING_DEPOSIT`, first use, escrow still awaiting. Verify-only funding is allowed up to `verify_only_cap`, and above it goes to `DEPOSIT_REVIEW`. Unresolved after 30 min → review. 20 concurrent claims of one reference produce one `FUNDED`. A jqwik property test shows no response sequence double-funds. | ⬜ |
+| 2.7 | `test(payments): Verify.ET live smoke check` | A tagged test, excluded from CI, verifies one real low-value Telebirr transfer between team wallets end to end. Records whether `receiverAccount` comes back masked, and the observed rate-limit headers. | ⛔ needs a Verify.ET API key in the secret store and a registered escrow wallet (see below) |
 
 ## Phase 3: Device gateway (Telebirr USSD Manager)
 
@@ -56,8 +59,9 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 | 3.2 | `feat(ussd-manager): enrolment and signed command channel` | Keystore device key, pinned TLS, signed long-poll, ticket refresh, and a local journal with crash recovery that never re-executes a command | ⬜ |
 | 3.3 | `feat(ussd-manager): Telebirr SMS ingest and parser` | The parser is driven by redacted real fixtures, with a sender-ID filter and inbox re-scan | ⛔ needs 10+ redacted credit, debit and balance SMS samples |
 | 3.4 | `feat(ussd-manager): USSD executor and menu scripts` | The Accessibility-driven `*127#` flow comes from a versioned JSON menu script and aborts on any unexpected prompt. The PIN never leaves the vault. | ⛔ needs recorded `*127#` menu screens, phone model and Android version |
-| 3.5 | `feat(payments): device gateway provider and deposit matcher` | Unique-amount matching. Funding requires an SMS plus a balance delta. Payout evidence is classified as SUCCEEDED, FAILED or UNKNOWN. | ⬜ (after 3.3 and 3.4) |
-| 3.6 | `feat(recon): continuous wallet reconciliation and auto-pause` | Wallet balance is compared with the ledger every 15 minutes and after each payout. A mismatch pauses payouts and raises an alert. | ⬜ |
+| 3.5 | `feat(payments): device gateway provider and deposit matcher` | Unique-amount matching. Funding requires an SMS plus a balance delta. A verified Verify.ET reference plus a balance delta also funds, at any amount. Payout evidence is classified as SUCCEEDED, FAILED or UNKNOWN. | ⬜ (after 3.3 and 3.4) |
+| 3.6 | `feat(recon): continuous wallet reconciliation and auto-pause` | Wallet balance is compared with the ledger every 15 minutes and after each payout. A mismatch pauses payouts and verify-only funding, and raises an alert. | ⬜ |
+| 3.7 | `feat(payments): Verify.ET payout evidence` | A debit-SMS transaction ID is verified through Verify.ET (amount, receiver = locked payout destination) before SUCCEEDED. The `UNKNOWN` resolver verifies any late transaction ID, still never re-dials, and never treats a missing receipt as non-execution. See VERIFY_ET_PLAN §5. | ⬜ (after 3.5) |
 
 ## Phase 4: Identity, API and user interfaces
 
@@ -65,8 +69,9 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 |---|---|---|---|
 | 4.1 | `feat(identity): Keycloak OIDC and roles` | Customer phone OTP, operator MFA, and roles enforced in Spring Security | ⬜ |
 | 4.2 | `feat(api): agreements and escrow REST API` | OpenAPI-first, generated clients, rate limits | ⬜ |
-| 4.3 | `feat(backoffice): operator console` | Queues for `UNKNOWN`, deposit review, disputes and exceptions. Maker-checker. Kill switch. Device health. | ⬜ |
-| 4.4 | `feat(web): customer web app and Telegram bot` | Create → fund → confirm → release, and dispute → refund, on a phone | ⬜ |
+| 4.3 | `feat(backoffice): operator console` | Queues for `UNKNOWN`, deposit review, disputes and exceptions. Maker-checker. Kill switch. Device health. A transaction-ID lookup through Verify.ET for manual payouts and `UNKNOWN` review. | ⬜ |
+| 4.4 | `feat(web): customer web app and Telegram bot` | Create → fund (pay, then paste the Telebirr transaction number) → confirm → release, and dispute → refund, on a phone. Only the extracted reference leaves the backend, never the pasted SMS. | ⬜ |
+| 4.5 | `feat(payments): Verify Checkout hosted deposit adapter` | Optional. Decide after 2.6 has run with real users. One Checkout deposit per attempt, keyed `{intent_id}:{attempt}`. Signed webhooks go into the inbox and are always confirmed with `GET /v1/deposits/{id}`. The VERIFY_ET_PLAN §4 checks are re-run before `FUNDED`. See VERIFY_ET_PLAN §6. | ⬜ optional |
 
 ## Phase 5: Hardening and demo
 
@@ -81,3 +86,12 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 - [ ] Phone model, Android version and security patch level
 - [ ] 10+ redacted Telebirr SMS samples each for credit, debit and balance
 - [ ] Recorded `*127#` menu screens (text) for balance, send money and transaction history
+
+## Owner inputs that unblock the Verify.ET rail (2.7)
+
+Details are in [`VERIFY_ET_PLAN.md`](VERIFY_ET_PLAN.md) §10.
+
+- [ ] Verify.ET account. Confirm the Starter plan allows API keys.
+- [ ] API key scoped to `verification:read` and `verification:write`, stored in the secret store as `VERIFY_ET_API_KEY`. Never put it in the repo or in chat.
+- [ ] Escrow Telebirr wallet registered under the account's bank accounts
+- [ ] `verify_only_cap` decided (default 2,000 ETB)

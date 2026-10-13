@@ -31,6 +31,9 @@ enum class Limit(
 
     /** Total cash held at providers. New escrows cannot be accepted beyond it. */
     GLOBAL_HELD_MAX("global-held-max"),
+
+    /** The largest deposit a verified reference alone may fund; above it, an operator corroborates (VERIFY_ET_PLAN §4). */
+    VERIFY_ONLY_CAP("verify-only-cap"),
 }
 
 enum class ApprovalStatus { PENDING, APPROVED, REJECTED, CANCELLED }

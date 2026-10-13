@@ -453,6 +453,24 @@ class EscrowService(
             .update()
     }
 
+    /**
+     * Locks the escrow for a decision made outside this module (e.g. matching a deposit claim), inside the caller's
+     * transaction, so the state it decides on cannot change before it acts.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    fun lockForDecision(escrowId: UUID): EscrowView = lock(escrowId)
+
+    /** When the escrow started waiting for its deposit: receipts older than this cannot be for it. Null if it never did. */
+    @Transactional(readOnly = true)
+    fun awaitingDepositSince(escrowId: UUID): Instant? =
+        jdbc
+            .sql("SELECT created_at FROM escrow_timers WHERE escrow_id = :id AND kind = 'DEPOSIT_DEADLINE'")
+            .param("id", escrowId)
+            .query(Timestamp::class.java)
+            .optional()
+            .map { it.toInstant() }
+            .orElse(null)
+
     /** Takes the row lock that serialises every change to one escrow. Concurrent callers queue here. */
     internal fun lock(escrowId: UUID): EscrowView {
         jdbc

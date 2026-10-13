@@ -166,7 +166,7 @@ The `DepositMatcher` accepts a claim only if **all** of these hold. They are eva
 
 - The cap, together with the per-escrow, daily and wallet-total limits from 2.4, bounds the loss if Verify.ET is ever wrong.
 - Every `FUNDED` posts `Dr asset:provider:telebirr:{wallet} / Cr liability:escrow:{id}:buyer` through the existing `transition()`. The deposit claim ID becomes the ledger idempotency key.
-- Until continuous reconciliation (3.6) ships, an operator records the wallet balance once a day. A mismatch with the ledger pauses verify-only funding.
+- Continuous wallet reconciliation (3.6) compares the wallet with the ledger every 15 minutes and after every payout. A shortfall, or no balance observed within `recon.max-observation-age`, pauses payouts and verify-only funding (`verify_only_funding_paused`: every verified reference then goes to `DEPOSIT_REVIEW`). Until the device reports balances, an operator records them (`BalanceSource.OPERATOR`) and the maximum age is set to match.
 
 ---
 

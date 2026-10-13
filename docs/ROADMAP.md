@@ -12,7 +12,7 @@ The design behind it lives in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)
    - CI is green
    - its acceptance criteria are met and tested
    - this file is updated
-4. Branch names, commit style and authorship follow [`CONTRIBUTING.md`](../CONTRIBUTING.md). In feature PRs, implementation and test commits are authored by the owner's GitHub identity and co-authored by Claude. Build, CI and docs commits are authored by Claude.
+4. Branch names, commit style and authorship follow [`CONTRIBUTING.md`](../CONTRIBUTING.md). In feature PRs, implementation and test commits are authored by the owner's GitHub identity. Build, CI and docs commits are authored by Claude. Commits carry no `Co-Authored-By` trailer.
 
 Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owner input
 
@@ -43,8 +43,8 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 
 | # | PR | Acceptance criteria | Status |
 |---|---|---|---|
-| 2.1 | `feat(payments): payment intents, provider port, simulated provider` | A `PaymentProvider` port with capabilities. `SimulatedProvider` with success, failure, timeout and *succeeded-but-timed-out* modes. | 🔨 next |
-| 2.2 | `feat(payments): payout worker and UNKNOWN resolver` | `SUBMITTED` is committed before the provider call. Any timeout or error leads to `UNKNOWN`. The resolver only looks up and never resubmits. A crash after `SUBMITTED` recovers without a duplicate. | ⬜ |
+| 2.1 | `feat(payments): payment intents, provider port, simulated provider` | A `PaymentProvider` port with capabilities. `SimulatedProvider` with success, failure, timeout and *succeeded-but-timed-out* modes. | ✅ robavelii/escrow#13 |
+| 2.2 | `feat(payments): payout worker and UNKNOWN resolver` | `SUBMITTED` is committed before the provider call. Any timeout or error leads to `UNKNOWN`. The resolver only looks up and never resubmits. A crash after `SUBMITTED` recovers without a duplicate. | 🔨 next |
 | 2.3 | `feat(payments): event inbox and API idempotency keys` | Deduplicated inbox for provider and device events. `Idempotency-Key` on every mutating endpoint. | ⬜ |
 | 2.4 | `feat(ops): limits, kill switch and maker-checker` | Per-escrow, daily and global limits. `payouts_paused` is checked inside the payout transaction. Two-person approval is enforced by the database. | ⬜ |
 

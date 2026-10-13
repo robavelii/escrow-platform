@@ -50,6 +50,15 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    testOptions {
+        unitTests.all {
+            // The SMS parser is tested against the shared, redacted fixtures (fixtures/telebirr-sms).
+            val fixtures = rootProject.file("../../fixtures/telebirr-sms/fixtures.json")
+            it.inputs.file(fixtures)
+            it.systemProperty("telebirr.fixtures", fixtures.absolutePath)
+        }
+    }
+
     lint {
         abortOnError = true
         checkReleaseBuilds = true

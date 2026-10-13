@@ -1,0 +1,131 @@
+# Device API (wire contract)
+
+How the Telebirr USSD Manager talks to the backend. The app implements this as of roadmap 3.2. The backend endpoints arrive with 3.5 and must follow it exactly; the enrolment and attestation rules behind them already exist (`devices` module, 3.1).
+
+Design and threat model: [`DEVICE_GATEWAY_PLAN.md`](DEVICE_GATEWAY_PLAN.md) §4.
+
+## Transport
+
+- Base URL `https://<backend>/device/v1`. HTTPS only.
+- **TLS is pinned.** The app trusts system CAs only, and additionally pins the backend's public keys: at least two SHA-256 SPKI pins, a primary and a backup. A connection without a matching pin fails.
+- Bodies are JSON (UTF-8). Binary values (nonces, keys, certificates, signatures) are **base64url without padding**. Amounts are decimal strings, never numbers.
+- Errors are RFC 9457 `application/problem+json`. The `type` values the app acts on are listed under each endpoint.
+
+## Keys
+
+| Key | Where it lives | Used for |
+|---|---|---|
+| **Device key** | Android Keystore, EC P-256, non-exportable, StrongBox when available. Generated once, at enrolment, **with the enrolment challenge as its attestation challenge**: the enrolment attestation proves this very key is hardware-backed on an intact phone. | Signing every request, and the nonce of each re-attestation |
+| **Attestation key** | Android Keystore, generated fresh for each re-attestation with the server's challenge, then deleted | Proving the phone's integrity now |
+| **Command key** | Backend (secret store). Its public key (SPKI) is built into the app. | Signing every command. The app executes nothing it cannot verify with this key. |
+
+## Signed requests
+
+Every request except the two enrolment calls carries:
+
+```
+X-Device-Id:        <device UUID>
+X-Device-Timestamp: <epoch milliseconds>
+X-Device-Nonce:     <16 random bytes, base64url>
+X-Device-Signature: <ECDSA P-256 / SHA-256 signature by the device key, DER, base64url>
+```
+
+The signature covers this canonical text, joined with `\n`:
+
+```
+ESCROW-DEVICE-V1
+<METHOD>
+<path including the query string, e.g. /device/v1/commands/next>
+<timestamp>
+<nonce>
+<lowercase hex SHA-256 of the body bytes; of the empty string when there is no body>
+```
+
+The backend rejects with `401` and type `urn:escrow:problem:request-signature`: an unknown device, a bad signature, a timestamp more than 60 s from its clock, or a nonce seen in the last 10 minutes.
+
+Requests that need a current integrity ticket also carry `Authorization: Ticket <token>`. A missing, expired or revoked ticket gets `401` with type `urn:escrow:problem:ticket-required`, and the app re-attests before trying again.
+
+## Endpoints
+
+### Enrolment (unsigned: the device has no key yet)
+
+`POST /enrolment/challenge` → `200 {"challengeId", "nonce", "expiresAt"}`
+
+`POST /enrolment` with `{"challengeId", "chain": [leaf, …, root], "label", "enrolmentCode"}`
+- `201 {"deviceId", "ticket", "ticketExpiresAt"}`
+- `403` type `urn:escrow:problem:attestation-failed`, with `"failure"` (an `AttestationFailure` name)
+- `409` type `urn:escrow:problem:challenge` (used, expired or unknown)
+
+`enrolmentCode` is a one-time code an operator issues in the console, so a valid phone running our signed APK still cannot enrol itself without a person. *(Backend: checked from 3.5.)*
+
+### Attestation (signed, no ticket needed)
+
+`POST /attestation/challenge` → `200 {"challengeId", "nonce", "expiresAt"}`
+
+`POST /attestation` with `{"challengeId", "chain": [...], "nonceSignature"}`. `nonceSignature` is the device key's signature over the raw nonce bytes.
+- `200 {"ticket", "ticketExpiresAt"}`
+- `403` type `urn:escrow:problem:attestation-failed`, with `"failure"`: the device is now **quarantined**
+- `423` type `urn:escrow:problem:device-quarantined`: the attestation passed, but the device waits for an operator release
+
+Tickets live at most **15 minutes**. The app refreshes when less than 3 minutes remain.
+
+### Commands (signed, ticket required)
+
+`GET /commands/next` is a long poll: `200` with a command envelope, or `204` after up to 30 s.
+
+```json
+{ "command": "<base64url of the command JSON bytes>", "signature": "<base64url ECDSA P-256 / SHA-256 by the command key>" }
+```
+
+The command JSON:
+
+```json
+{
+  "id": "<UUID, single-use forever>",
+  "deviceId": "<this device>",
+  "type": "PAYOUT | BALANCE_CHECK",
+  "issuedAt": "<ISO-8601 instant>",
+  "expiresAt": "<ISO-8601 instant, at most 10 minutes after issuedAt>",
+  "payload": { "intentId": "…", "recipient": "<MSISDN>", "amount": "4950.00", "currency": "ETB" }
+}
+```
+
+**The app executes a command only if all of these hold. It rejects it otherwise and executes nothing:**
+- the signature verifies with the built-in command key, over exactly the bytes in `command`
+- `deviceId` is this device
+- it has not expired, and `issuedAt` is no later than 60 s in the future
+- **its `id` has never been seen before**: the app checks its journal, which survives restarts
+- the type is known, and the payload is valid for it
+- the app holds a current ticket
+
+`POST /commands/{id}/ack` with `{"state": "VERIFIED" | "STARTED" | "USSD_DONE"}`
+
+`POST /commands/{id}/result` with `{"status": "SUCCEEDED" | "FAILED" | "UNKNOWN" | "REJECTED", "reason", "evidence": {...}}`
+- `REJECTED`: the app refused the command before anything started (bad signature, replay, expired, unsupported). Nothing was done.
+- `FAILED`: definitely not executed, e.g. the USSD menu refused the transfer before the PIN step.
+- `UNKNOWN`: it may have executed (crash, reboot or timeout after the PIN). The backend's resolver takes over, and **the command is never sent again**.
+
+### Events
+
+`POST /events/integrity-failed` with `{"reason"}` (signed, no ticket). The backend quarantines the device.
+
+## The journal and crash recovery (app side)
+
+Every command passes through an append-only journal on the phone before anything happens. Each record is encrypted with AES-GCM under a Keystore key, and written with `fsync`:
+
+```
+RECEIVED → VERIFIED → STARTED → USSD_DONE → CONFIRMED → REPORTED
+                   ↘ REJECTED → REPORTED
+```
+
+On every start, the app replays the journal. For each command not yet `REPORTED`:
+
+| Last state | Action | Re-executes? |
+|---|---|---|
+| `RECEIVED` / `VERIFIED` / `REJECTED` | Report `REJECTED` ("interrupted before start") | No: nothing started |
+| `STARTED` / `USSD_DONE` | Report `UNKNOWN` and collect evidence (SMS, balance) | **Never** |
+| `CONFIRMED` | Re-send the recorded result | No |
+
+A torn last record, for example from power lost mid-write, is cut off. The command it belonged to is then reported from its last complete state. This is safe because the app dials only after `STARTED` is on disk, so a torn `STARTED` means the dial never began.
+
+Damage anywhere else, or a record that won't decrypt, means the app refuses to run. The file is left untouched: forgetting what was done is the one thing the journal must never do.

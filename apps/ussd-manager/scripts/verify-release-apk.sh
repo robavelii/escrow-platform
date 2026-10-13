@@ -14,6 +14,9 @@ forbid() {
   if grep -qE "$1" <<<"$MANIFEST"; then echo "FAIL: $2"; fail=1; else echo "ok:   $2"; fi
 }
 
+# The production package: the backend's attestation pins it, and the adbTest build (which allows USB debugging) has
+# its own id, so it can never be shipped as a release.
+expect 'package="et\.escrow\.ussdmanager"( |$)' "the production package, not a test build"
 expect 'allowBackup\(0x01010280\)=false' "backups disabled"
 expect 'usesCleartextTraffic\(0x010104ec\)=false' "cleartext traffic disabled"
 forbid 'debuggable\(0x0101000f\)=true' "release build is not debuggable"

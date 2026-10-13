@@ -43,7 +43,13 @@ class MainActivity : ComponentActivity() {
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         gate = AndroidIntegrity.gate(applicationContext)
 
-        setContent { GateScreen(decision, showFailureDetails = BuildConfig.DEBUG) }
+        setContent {
+            GateScreen(
+                decision,
+                showFailureDetails = BuildConfig.DEBUG || BuildConfig.ADB_TEST_BUILD,
+                testBuild = BuildConfig.ADB_TEST_BUILD,
+            )
+        }
 
         // Re-verify every time the app comes to the foreground and every 15 minutes while it stays there.
         lifecycleScope.launch {

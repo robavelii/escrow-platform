@@ -33,7 +33,7 @@ object AndroidIntegrity {
                 KeyAttestationCheck(KeyStoreAttestationSource),
                 BootPropertiesCheck(GetpropSource),
                 RootCheck(SystemFileProbe, Build.TAGS),
-                RuntimeCheck { runtimeState(context) },
+                RuntimeCheck(allowUsbDebugging = BuildConfig.ADB_TEST_BUILD) { runtimeState(context) },
                 SigningCertificateCheck(BuildConfig.EXPECTED_SIGNING_CERT_SHA256) { signingCertificates(context) },
             ),
         )

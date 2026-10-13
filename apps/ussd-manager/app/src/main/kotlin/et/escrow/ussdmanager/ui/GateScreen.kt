@@ -21,6 +21,7 @@ import et.escrow.ussdmanager.integrity.GateDecision
 fun GateScreen(
     decision: GateDecision?,
     showFailureDetails: Boolean,
+    testBuild: Boolean = false,
 ) {
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize()) {
@@ -29,6 +30,7 @@ fun GateScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                if (testBuild) Text(stringResource(R.string.gate_test_build), color = MaterialTheme.colorScheme.error)
                 when (decision) {
                     null -> {
                         CircularProgressIndicator()

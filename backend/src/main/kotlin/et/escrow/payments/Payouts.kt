@@ -1,0 +1,342 @@
+package et.escrow.payments
+
+import et.escrow.escrow.EscrowService
+import et.escrow.escrow.EscrowState
+import et.escrow.escrow.EscrowView
+import et.escrow.shared.Money
+import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.annotation.Value
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.scheduling.annotation.Scheduled
+import org.springframework.stereotype.Component
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+/** What we learned about a payout from its provider. */
+sealed interface Observation {
+    /** The provider answered a submission or a lookup. */
+    data class Answer(
+        val result: ProviderResult,
+    ) : Observation
+
+    /** No answer: the call threw, timed out, or the provider cannot be asked. Says nothing about whether money moved. */
+    data class NoAnswer(
+        val reason: String,
+    ) : Observation
+}
+
+/**
+ * Applies an [Observation] to a payout intent and its escrow together, in one transaction. The worker and the resolver
+ * both go through here, so they follow the same rules:
+ *
+ * - SUCCEEDED confirms the payout (intent SUCCEEDED, escrow RELEASED or REFUNDED, in-flight money leaves the provider).
+ * - FAILED on a SUBMITTED intent reverses it (intent FAILED, escrow back to *_PENDING, money owed again).
+ * - FAILED on an UNKNOWN intent changes nothing. Returning an UNKNOWN payout to pending needs recorded evidence and a
+ *   second operator (roadmap 2.4); a provider's word alone is not enough once we have lost track of a payout.
+ * - PENDING records the provider's reference; the payout stays in flight.
+ * - NOT_FOUND or no answer on a SUBMITTED intent makes it UNKNOWN. On an UNKNOWN intent they change nothing:
+ *   a missing record is never proof that nothing was paid.
+ *
+ * Nothing here ever submits a payout.
+ */
+@Service
+class PayoutSettlement(
+    private val intents: PaymentIntents,
+    private val escrows: EscrowService,
+) {
+    @Transactional
+    fun apply(
+        intentId: UUID,
+        observation: Observation,
+        actor: String,
+    ): IntentStatus {
+        val intent = intents.lock(intentId)
+        if (intent.status.terminal) return intent.status
+        if (intent.status == IntentStatus.PENDING) throw IllegalIntentTransitionException(intentId, intent.status, IntentStatus.UNKNOWN)
+        val result = (observation as? Observation.Answer)?.result
+        return when (result?.status) {
+            ProviderStatus.SUCCEEDED -> {
+                val succeeded = intents.recordProviderResult(intentId, result, actor)
+                escrows.payoutConfirmed(intent.escrowId, intentId, intent.provider, succeeded.providerReference!!, actor)
+                succeeded.status
+            }
+            ProviderStatus.FAILED ->
+                if (intent.status == IntentStatus.SUBMITTED) {
+                    val failed = intents.recordProviderResult(intentId, result, actor)
+                    escrows.payoutFailed(intent.escrowId, intentId, intent.provider, actor, result.detail ?: "refused by provider")
+                    failed.status
+                } else {
+                    log.warn("payment intent {} is UNKNOWN and its provider now reports FAILED; needs an operator", intentId)
+                    intent.status
+                }
+            ProviderStatus.PENDING -> intents.recordProviderResult(intentId, result, actor).status
+            ProviderStatus.NOT_FOUND, null ->
+                if (intent.status == IntentStatus.SUBMITTED) {
+                    val reason = (observation as? Observation.NoAnswer)?.reason ?: "provider has no record of the payout"
+                    val unknown = intents.markUnknown(intentId, actor, reason)
+                    escrows.payoutOutcomeUnknown(intent.escrowId, intentId, intent.provider, actor, reason)
+                    unknown.status
+                } else {
+                    intent.status
+                }
+        }
+    }
+
+    private companion object {
+        val log = LoggerFactory.getLogger(PayoutSettlement::class.java)
+    }
+}
+
+data class PayoutRun(
+    val succeeded: Int = 0,
+    val failed: Int = 0,
+    val pending: Int = 0,
+    val unknown: Int = 0,
+) {
+    val total: Int get() = succeeded + failed + pending + unknown
+
+    operator fun plus(status: IntentStatus) =
+        when (status) {
+            IntentStatus.SUCCEEDED -> copy(succeeded = succeeded + 1)
+            IntentStatus.FAILED -> copy(failed = failed + 1)
+            IntentStatus.SUBMITTED, IntentStatus.PENDING -> copy(pending = pending + 1)
+            IntentStatus.UNKNOWN -> copy(unknown = unknown + 1)
+        }
+}
+
+/**
+ * Pays out escrows waiting in RELEASE_PENDING or REFUND_PENDING.
+ *
+ * Each payout is two transactions with the provider call between them:
+ * 1. [prepareNext] claims an escrow (SKIP LOCKED, so parallel workers never take the same one), creates the intent,
+ *    marks it SUBMITTED and moves the escrow and the money in flight, then COMMITS. From here on the payout is visibly
+ *    in flight and nothing will submit it again.
+ * 2. [execute] calls the provider and hands the answer to [PayoutSettlement]. Any exception or timeout is recorded as
+ *    UNKNOWN. If the process dies between the two, the intent stays SUBMITTED and [PayoutResolver] picks it up.
+ *
+ * A definitive failure returns the escrow to pending and it is retried after [retryDelay], at most [maxAttempts] times;
+ * after that it waits for an operator. An UNKNOWN payout is never retried.
+ */
+@Service
+class PayoutWorker(
+    private val tx: TransactionTemplate,
+    private val escrows: EscrowService,
+    private val intents: PaymentIntents,
+    private val providers: PaymentProviders,
+    private val settlement: PayoutSettlement,
+    @param:Value("\${payments.payouts.max-attempts:3}") private val maxAttempts: Int,
+    @param:Value("\${payments.payouts.retry-delay:PT1M}") private val retryDelay: Duration,
+) {
+    fun run(
+        asOf: Instant = Instant.now(),
+        batchSize: Int = 20,
+    ): PayoutRun {
+        if (providers.names.isEmpty()) return PayoutRun()
+        val skipped = mutableSetOf<UUID>()
+        var run = PayoutRun()
+        while (run.total < batchSize) {
+            val intent = prepareNext(asOf, skipped) ?: break
+            run += execute(intent)
+        }
+        return run
+    }
+
+    /**
+     * Transaction 1: claims the next escrow that can be paid now and commits its intent as SUBMITTED. Escrows that cannot
+     * be paid yet (no capable provider, cooling down, out of attempts) are added to [skipped]. Null when none is left.
+     */
+    fun prepareNext(
+        asOf: Instant = Instant.now(),
+        skipped: MutableSet<UUID> = mutableSetOf(),
+    ): PaymentIntent? {
+        while (true) {
+            val outcome = tx.execute { prepareOne(asOf, skipped) } ?: return null
+            when (outcome) {
+                is Prepared.Ready -> return outcome.intent
+                is Prepared.Skip -> {
+                    skipped += outcome.escrowId
+                    log.debug("escrow {} not paid out now: {}", outcome.escrowId, outcome.reason)
+                }
+            }
+        }
+    }
+
+    /** The provider call, then transaction 2. Never throws for a provider failure; the answer decides the intent's fate. */
+    fun execute(intent: PaymentIntent): IntentStatus {
+        val observation =
+            try {
+                Observation.Answer(providers.get(intent.provider).submitPayout(intent.toRequest()))
+            } catch (e: Exception) {
+                Observation.NoAnswer("${e.javaClass.simpleName}: ${e.message}")
+            }
+        return try {
+            settlement.apply(intent.id, observation, ACTOR)
+        } catch (e: RuntimeException) {
+            // The answer is lost with this transaction; the intent stays SUBMITTED and the resolver recovers it.
+            log.error("could not record the provider's answer for payment intent {}", intent.id, e)
+            IntentStatus.SUBMITTED
+        }
+    }
+
+    private fun prepareOne(
+        asOf: Instant,
+        skipped: Set<UUID>,
+    ): Prepared? {
+        val escrow = escrows.claimAwaitingPayout(skipped) ?: return null
+        val refund = escrow.state == EscrowState.REFUND_PENDING
+        val kind = if (refund) PayoutKind.REFUND else PayoutKind.RELEASE
+        val amount = if (refund) escrow.settlement.deposit else escrow.settlement.sellerNet
+        if (!amount.isPositive) return Prepared.Skip(escrow.id, "nothing to pay")
+        val destination = destination(escrow, refund) ?: return Prepared.Skip(escrow.id, "invalid destination")
+
+        val failures = intents.forEscrow(escrow.id).filter { it.kind == kind && it.status == IntentStatus.FAILED }
+        if (failures.size >= maxAttempts) return Prepared.Skip(escrow.id, "out of attempts")
+        val lastFailure = failures.mapNotNull { it.completedAt }.maxOrNull()
+        if (lastFailure != null && lastFailure > asOf.minus(retryDelay)) return Prepared.Skip(escrow.id, "cooling down")
+        val provider = chooseProvider(destination, amount) ?: return Prepared.Skip(escrow.id, "no provider can pay it")
+
+        val intent = intents.createPayout(NewPayout(escrow.id, kind, amount, provider.name, destination), ACTOR)
+        val submitted = intents.markSubmitted(intent.id, ACTOR)
+        escrows.payoutSubmitted(escrow.id, intent.id, provider.name, ACTOR)
+        return Prepared.Ready(submitted)
+    }
+
+    private fun destination(
+        escrow: EscrowView,
+        refund: Boolean,
+    ): PayoutDestination? =
+        (if (refund) escrow.refundDestination else escrow.payoutDestination)
+            ?.let { runCatching { PayoutDestination(it) }.getOrNull() }
+
+    /** First capable provider in registration order; the router (health, limits, cost) replaces this later. */
+    private fun chooseProvider(
+        destination: PayoutDestination,
+        amount: Money,
+    ) = providers.capableOfPayout(destination, amount).firstOrNull()
+
+    private sealed interface Prepared {
+        data class Ready(
+            val intent: PaymentIntent,
+        ) : Prepared
+
+        data class Skip(
+            val escrowId: UUID,
+            val reason: String,
+        ) : Prepared
+    }
+
+    companion object {
+        const val ACTOR = "system:payout-worker"
+        private val log = LoggerFactory.getLogger(PayoutWorker::class.java)
+    }
+}
+
+data class ResolverRun(
+    val confirmed: Int = 0,
+    val failed: Int = 0,
+    val markedUnknown: Int = 0,
+    /** Still in flight at the provider. */
+    val pending: Int = 0,
+    /** UNKNOWN and not settled by the lookup: needs an operator. */
+    val unresolved: Int = 0,
+)
+
+/**
+ * Establishes the outcome of payouts we lost track of, by looking them up. It never submits anything.
+ *
+ * It handles every UNKNOWN intent, and every SUBMITTED intent untouched for [staleAfter]: the worker that submitted it
+ * died before recording the answer. [staleAfter] must exceed the longest provider call, or a slow but healthy payout
+ * is looked up while the worker still waits for it (still safe: a late success is applied, a late failure waits for an
+ * operator). Payouts it cannot settle stay UNKNOWN for an operator.
+ */
+@Service
+class PayoutResolver(
+    private val intents: PaymentIntents,
+    private val providers: PaymentProviders,
+    private val settlement: PayoutSettlement,
+    @param:Value("\${payments.resolver.stale-after:PT5M}") private val staleAfter: Duration,
+) {
+    fun resolve(
+        asOf: Instant = Instant.now(),
+        batchSize: Int = 100,
+    ): ResolverRun {
+        var run = ResolverRun()
+        for (intent in intents.awaitingResolution(asOf.minus(staleAfter), batchSize)) {
+            val before = intent.status
+            val after =
+                try {
+                    settlement.apply(intent.id, lookup(intent), ACTOR)
+                } catch (e: RuntimeException) {
+                    log.error("could not resolve payment intent {}", intent.id, e)
+                    before
+                }
+            run =
+                when {
+                    after == IntentStatus.SUCCEEDED -> run.copy(confirmed = run.confirmed + 1)
+                    after == IntentStatus.FAILED -> run.copy(failed = run.failed + 1)
+                    before == IntentStatus.SUBMITTED && after == IntentStatus.UNKNOWN -> run.copy(markedUnknown = run.markedUnknown + 1)
+                    after == IntentStatus.SUBMITTED -> run.copy(pending = run.pending + 1)
+                    else -> run.copy(unresolved = run.unresolved + 1)
+                }
+        }
+        return run
+    }
+
+    private fun lookup(intent: PaymentIntent): Observation {
+        val provider = providers.find(intent.provider) ?: return Observation.NoAnswer("provider ${intent.provider} is not configured")
+        if (!provider.capabilities.supports(ProviderOperation.PAYOUT_LOOKUP)) {
+            return Observation.NoAnswer("provider ${intent.provider} cannot look up payouts")
+        }
+        return try {
+            Observation.Answer(provider.lookupPayout(intent.toRequest().reference))
+        } catch (e: Exception) {
+            Observation.NoAnswer("lookup failed: ${e.javaClass.simpleName}")
+        }
+    }
+
+    companion object {
+        const val ACTOR = "system:payout-resolver"
+        private val log = LoggerFactory.getLogger(PayoutResolver::class.java)
+    }
+}
+
+@Component
+@ConditionalOnProperty(prefix = "payments.payouts", name = ["enabled"], havingValue = "true", matchIfMissing = true)
+class PayoutWorkerJob(
+    private val worker: PayoutWorker,
+) {
+    @Scheduled(fixedDelayString = "\${payments.payouts.interval:PT10S}", initialDelayString = "\${payments.payouts.initial-delay:PT30S}")
+    fun run() {
+        val run = worker.run()
+        if (run.total > 0) {
+            log.info("payouts: {} succeeded, {} failed, {} pending, {} unknown", run.succeeded, run.failed, run.pending, run.unknown)
+        }
+    }
+
+    private companion object {
+        val log = LoggerFactory.getLogger(PayoutWorkerJob::class.java)
+    }
+}
+
+@Component
+@ConditionalOnProperty(prefix = "payments.resolver", name = ["enabled"], havingValue = "true", matchIfMissing = true)
+class PayoutResolverJob(
+    private val resolver: PayoutResolver,
+) {
+    @Scheduled(fixedDelayString = "\${payments.resolver.interval:PT1M}", initialDelayString = "\${payments.resolver.initial-delay:PT1M}")
+    fun run() {
+        val run = resolver.resolve()
+        if (run.confirmed + run.failed + run.markedUnknown > 0) {
+            log.info("payout resolver: {} confirmed, {} failed, {} now unknown", run.confirmed, run.failed, run.markedUnknown)
+        }
+        if (run.unresolved > 0) log.warn("payout resolver: {} payouts still unresolved and need an operator", run.unresolved)
+    }
+
+    private companion object {
+        val log = LoggerFactory.getLogger(PayoutResolverJob::class.java)
+    }
+}

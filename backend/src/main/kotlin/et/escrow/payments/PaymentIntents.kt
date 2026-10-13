@@ -7,6 +7,8 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.sql.ResultSet
+import java.sql.Timestamp
+import java.time.Instant
 import java.util.UUID
 
 /**
@@ -194,8 +196,30 @@ class PaymentIntents(
         return after
     }
 
+    /**
+     * Intents whose outcome must be established by lookup: every UNKNOWN one, and SUBMITTED ones not updated since
+     * [staleBefore] (the process that submitted them may have died before recording the answer). Oldest first.
+     */
+    @Transactional(readOnly = true)
+    fun awaitingResolution(
+        staleBefore: Instant,
+        limit: Int,
+    ): List<PaymentIntent> =
+        jdbc
+            .sql(
+                """
+                SELECT * FROM payment_intents
+                WHERE status = 'UNKNOWN' OR (status = 'SUBMITTED' AND updated_at < :staleBefore)
+                ORDER BY updated_at
+                LIMIT :limit
+                """.trimIndent(),
+            ).param("staleBefore", Timestamp.from(staleBefore))
+            .param("limit", limit)
+            .query { rs, _ -> rs.toIntent() }
+            .list()
+
     /** Takes the row lock that serialises every change to one intent. Concurrent callers queue here. */
-    private fun lock(id: UUID): PaymentIntent {
+    internal fun lock(id: UUID): PaymentIntent {
         jdbc
             .sql("SELECT id FROM payment_intents WHERE id = :id FOR UPDATE")
             .param("id", id)

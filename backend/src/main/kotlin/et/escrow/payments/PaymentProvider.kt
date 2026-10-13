@@ -108,7 +108,10 @@ class PaymentProviders(
 
     val names: Set<String> get() = byName.keys
 
-    fun get(name: String): PaymentProvider = byName[name] ?: throw UnknownProviderException(name)
+    fun get(name: String): PaymentProvider = find(name) ?: throw UnknownProviderException(name)
+
+    /** The provider called [name], or null when it is not configured (e.g. retired since a payout was submitted). */
+    fun find(name: String): PaymentProvider? = byName[name]
 
     /** Providers able to pay [amount] to [destination], in registration order. A router ranks them by health and cost later. */
     fun capableOfPayout(

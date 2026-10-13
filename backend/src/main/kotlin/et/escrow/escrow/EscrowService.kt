@@ -12,6 +12,7 @@ import et.escrow.shared.Money
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import tools.jackson.databind.json.JsonMapper
 import java.sql.ResultSet
@@ -47,9 +48,9 @@ class EscrowService(
             .sql(
                 """
                 INSERT INTO agreements (id, buyer_id, seller_id, amount, fee_bps, fee_payer, description, delivery_deadline,
-                                        inspection_hours, terms_version, payout_destination, created_by)
+                                        inspection_hours, terms_version, payout_destination, refund_destination, created_by)
                 VALUES (:id, :buyer, :seller, :amount, :fee, :payer, :description, :deadline, :inspection, :terms,
-                        :destination, :createdBy)
+                        :destination, :refundDestination, :createdBy)
                 """.trimIndent(),
             ).param("id", agreementId)
             .param("buyer", terms.buyerId)
@@ -62,6 +63,7 @@ class EscrowService(
             .param("inspection", terms.inspectionHours)
             .param("terms", terms.termsVersion)
             .param("destination", terms.payoutDestination)
+            .param("refundDestination", terms.refundDestination)
             .param("createdBy", createdBy)
             .update()
         jdbc
@@ -84,7 +86,8 @@ class EscrowService(
             .sql(
                 """
                 SELECT e.id, e.agreement_id, e.state, e.version, a.buyer_id, a.seller_id, a.amount, a.fee_bps, a.fee_payer,
-                       a.payout_destination, a.buyer_accepted_at, a.seller_accepted_at, a.delivery_deadline, a.inspection_hours
+                       a.payout_destination, a.refund_destination, a.buyer_accepted_at, a.seller_accepted_at,
+                       a.delivery_deadline, a.inspection_hours
                 FROM escrows e JOIN agreements a ON a.id = e.agreement_id
                 WHERE e.id = :id
                 """.trimIndent(),
@@ -141,8 +144,7 @@ class EscrowService(
     ): EscrowView {
         val escrow = lock(escrowId)
         if (amount != escrow.settlement.deposit) throw DepositAmountMismatchException(escrow.settlement.deposit, amount)
-        val providerAccount = AccountCode("asset:provider:$provider")
-        ledger.openAccount(providerAccount, AccountType.ASSET, BalanceStrategy.SNAPSHOT)
+        val providerAccount = providerAccount(provider)
         return transition(escrow, EscrowEvent.DEPOSIT_CONFIRMED, actor, mapOf("provider" to provider, "reference" to providerReference)) {
             listOf(Posting.debit(providerAccount, amount), Posting.credit(buyerHeld(escrowId), amount))
         }
@@ -223,6 +225,148 @@ class EscrowService(
         return transition(escrow, EscrowEvent.REFUND_AGREED, actor, mapOf("reason" to reason)) { refundPostings(escrow) }
     }
 
+    /**
+     * Locks the oldest escrow waiting for money to be paid out, skipping escrows other workers hold and those in
+     * [excluding]. A refund is only offered when the agreement names a refund destination. Runs in the caller's
+     * transaction, which then owns the escrow until it commits.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    fun claimAwaitingPayout(excluding: Collection<UUID> = emptyList()): EscrowView? =
+        jdbc
+            .sql(
+                """
+                SELECT e.id FROM escrows e JOIN agreements a ON a.id = e.agreement_id
+                WHERE (e.state = 'RELEASE_PENDING' OR (e.state = 'REFUND_PENDING' AND a.refund_destination IS NOT NULL))
+                  AND e.id NOT IN (:excluding)
+                ORDER BY e.updated_at
+                LIMIT 1
+                FOR UPDATE OF e SKIP LOCKED
+                """.trimIndent(),
+            ).param("excluding", excluding + NO_ESCROW)
+            .query(UUID::class.java)
+            .optional()
+            .map { find(it) }
+            .orElse(null)
+
+    /**
+     * The payout [intentId] has been handed to [provider]: RELEASE_PENDING → PAYOUT_IN_FLIGHT or REFUND_PENDING →
+     * REFUND_IN_FLIGHT. The amount owed moves to the provider's in-flight clearing account.
+     */
+    @Transactional
+    fun payoutSubmitted(
+        escrowId: UUID,
+        intentId: UUID,
+        provider: String,
+        actor: String,
+    ): EscrowView {
+        val escrow = lock(escrowId)
+        val refund = escrow.state == EscrowState.REFUND_PENDING
+        val event = if (refund) EscrowEvent.REFUND_SUBMITTED else EscrowEvent.PAYOUT_SUBMITTED
+        val (owed, amount) = payoutSource(escrow, refund)
+        val inFlight = inFlight(provider)
+        return transition(escrow, event, actor, payoutDetails(intentId, provider), payoutKey(escrow, event, intentId)) {
+            listOf(Posting.debit(owed, amount), Posting.credit(inFlight, amount))
+        }
+    }
+
+    /** The provider paid out [intentId]: the escrow is RELEASED or REFUNDED and the money leaves the provider account. */
+    @Transactional
+    fun payoutConfirmed(
+        escrowId: UUID,
+        intentId: UUID,
+        provider: String,
+        providerReference: String,
+        actor: String,
+    ): EscrowView {
+        val escrow = lock(escrowId)
+        val refund = escrow.state == EscrowState.REFUND_IN_FLIGHT || escrow.state == EscrowState.REFUND_UNKNOWN
+        val event = if (refund) EscrowEvent.REFUND_CONFIRMED else EscrowEvent.PAYOUT_CONFIRMED
+        val amount = payoutSource(escrow, refund).second
+        val inFlight = inFlight(provider)
+        val cash = providerAccount(provider)
+        val details = payoutDetails(intentId, provider) + ("reference" to providerReference)
+        return transition(escrow, event, actor, details, payoutKey(escrow, event, intentId)) {
+            listOf(Posting.debit(inFlight, amount), Posting.credit(cash, amount))
+        }
+    }
+
+    /** Nobody knows whether [intentId] was paid. The money stays in flight until the outcome is established. */
+    @Transactional
+    fun payoutOutcomeUnknown(
+        escrowId: UUID,
+        intentId: UUID,
+        provider: String,
+        actor: String,
+        reason: String,
+    ): EscrowView {
+        val escrow = lock(escrowId)
+        val event =
+            if (escrow.state ==
+                EscrowState.REFUND_IN_FLIGHT
+            ) {
+                EscrowEvent.REFUND_OUTCOME_UNKNOWN
+            } else {
+                EscrowEvent.PAYOUT_OUTCOME_UNKNOWN
+            }
+        return transition(escrow, event, actor, payoutDetails(intentId, provider) + ("reason" to reason))
+    }
+
+    /**
+     * The provider guarantees [intentId] was not paid: the in-flight amount is owed again and the escrow returns to
+     * RELEASE_PENDING or REFUND_PENDING, ready for a new attempt.
+     */
+    @Transactional
+    fun payoutFailed(
+        escrowId: UUID,
+        intentId: UUID,
+        provider: String,
+        actor: String,
+        reason: String,
+    ): EscrowView {
+        val escrow = lock(escrowId)
+        val refund = escrow.state == EscrowState.REFUND_IN_FLIGHT || escrow.state == EscrowState.REFUND_UNKNOWN
+        val event = if (refund) EscrowEvent.REFUND_FAILED else EscrowEvent.PAYOUT_FAILED
+        val (owed, amount) = payoutSource(escrow, refund)
+        val inFlight = inFlight(provider)
+        return transition(
+            escrow,
+            event,
+            actor,
+            payoutDetails(intentId, provider) + ("reason" to reason),
+            payoutKey(escrow, event, intentId),
+        ) {
+            listOf(Posting.debit(inFlight, amount), Posting.credit(owed, amount))
+        }
+    }
+
+    /** The account a payout is drawn from, and how much: the seller's net on release, the full deposit on refund. */
+    private fun payoutSource(
+        escrow: EscrowView,
+        refund: Boolean,
+    ) = if (refund) refundOwed(escrow.id) to escrow.settlement.deposit else sellerOwed(escrow.id) to escrow.settlement.sellerNet
+
+    private fun inFlight(provider: String) =
+        AccountCode("clearing:payouts_in_flight:$provider").also {
+            ledger.openAccount(it, AccountType.CLEARING, BalanceStrategy.SNAPSHOT)
+        }
+
+    private fun providerAccount(provider: String) =
+        AccountCode("asset:provider:$provider").also {
+            ledger.openAccount(it, AccountType.ASSET, BalanceStrategy.SNAPSHOT)
+        }
+
+    private fun payoutDetails(
+        intentId: UUID,
+        provider: String,
+    ) = mapOf("intentId" to intentId.toString(), "provider" to provider)
+
+    /** A payout can be attempted more than once per escrow, so its postings are keyed by intent, not just by event. */
+    private fun payoutKey(
+        escrow: EscrowView,
+        event: EscrowEvent,
+        intentId: UUID,
+    ) = "escrow:${escrow.id}:$event:$intentId"
+
     private fun releasePostings(escrow: EscrowView): List<Posting> {
         val s = escrow.settlement
         val fees = AccountCode(FEE_ACCOUNT)
@@ -248,11 +392,12 @@ class EscrowService(
         event: EscrowEvent,
         actor: String,
         details: Map<String, String> = emptyMap(),
+        ledgerKey: String = "escrow:${escrow.id}:$event",
         postings: (() -> List<Posting>)? = null,
     ): EscrowView {
         val to = EscrowTransitions.next(escrow.state, event) ?: throw IllegalTransitionException(escrow.id, escrow.state, event)
         postings?.invoke()?.let { lines ->
-            ledger.post(JournalRequest("escrow:${escrow.id}:$event", event.name, lines, escrowId = escrow.id))
+            ledger.post(JournalRequest(ledgerKey, event.name, lines, escrowId = escrow.id))
         }
         val updated =
             jdbc
@@ -360,6 +505,7 @@ class EscrowService(
             sellerId = getString("seller_id"),
             settlement = Settlement.of(amount, getInt("fee_bps"), FeePayer.valueOf(getString("fee_payer"))),
             payoutDestination = getString("payout_destination"),
+            refundDestination = getString("refund_destination"),
             buyerAcceptedAt = getTimestamp("buyer_accepted_at")?.toInstant(),
             sellerAcceptedAt = getTimestamp("seller_accepted_at")?.toInstant(),
             deliveryDeadline = getTimestamp("delivery_deadline").toInstant(),
@@ -370,6 +516,9 @@ class EscrowService(
     companion object {
         const val ENTITY = "escrow"
         const val FEE_ACCOUNT = "revenue:fees:platform"
+
+        /** Keeps `NOT IN (...)` valid when nothing is excluded. */
+        private val NO_ESCROW = UUID(0, 0)
 
         fun buyerHeld(escrowId: UUID) = AccountCode("liability:escrow:$escrowId:buyer")
 

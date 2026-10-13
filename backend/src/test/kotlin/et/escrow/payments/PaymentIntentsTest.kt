@@ -302,7 +302,13 @@ class PaymentIntentsTest
             assertRejected("payment_intents_success_has_reference") {
                 sql("UPDATE payment_intents SET status = 'SUCCEEDED', version = version + 1 WHERE id = :id", unknown.id)
             }
-            val failed = intents.recordProviderResult(unknown.id, ProviderResult(ProviderStatus.FAILED), worker)
+            assertFailsWith<IllegalIntentTransitionException>("a provider's FAILED cannot settle an UNKNOWN payout") {
+                intents.recordProviderResult(unknown.id, ProviderResult(ProviderStatus.FAILED), worker)
+            }
+            assertRejected("needs an approved PAYOUT_NOT_EXECUTED request") {
+                sql("UPDATE payment_intents SET status = 'FAILED', version = version + 1 WHERE id = :id", unknown.id)
+            }
+            val failed = intents.recordProviderResult(submitted().id, ProviderResult(ProviderStatus.FAILED), worker)
             assertRejected("can only stay FAILED") {
                 sql("UPDATE payment_intents SET provider_reference = 'SIM-LATE', version = version + 1 WHERE id = :id", failed.id)
             }

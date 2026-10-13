@@ -9,6 +9,8 @@ import et.escrow.escrow.FeePayer
 import et.escrow.escrow.NewAgreement
 import et.escrow.escrow.Party
 import et.escrow.ledger.LedgerService
+import et.escrow.ops.Limits
+import et.escrow.ops.SystemFlags
 import et.escrow.shared.Ids
 import et.escrow.shared.Money
 import org.junit.jupiter.api.Test
@@ -58,6 +60,8 @@ class PayoutsTest
         private val audit: AuditTrail,
         private val jdbc: JdbcClient,
         private val tx: TransactionTemplate,
+        private val flags: SystemFlags,
+        private val limits: Limits,
     ) {
         private val tag = Ids.newId().toString().takeLast(12)
         private val buyer = "user:buyer-$tag"
@@ -412,7 +416,17 @@ class PayoutsTest
         @Test
         fun `nothing is paid out when no provider is configured`() {
             val none =
-                PayoutWorker(tx, escrows, intents, PaymentProviders(emptyList()), PayoutSettlement(intents, escrows), 3, Duration.ZERO)
+                PayoutWorker(
+                    tx,
+                    escrows,
+                    intents,
+                    PaymentProviders(emptyList()),
+                    PayoutSettlement(intents, escrows, limits),
+                    flags,
+                    limits,
+                    3,
+                    Duration.ZERO,
+                )
             val escrow = releasePending()
             assertEquals(PayoutRun(), none.run())
             assertEquals(EscrowState.RELEASE_PENDING, state(escrow.id))

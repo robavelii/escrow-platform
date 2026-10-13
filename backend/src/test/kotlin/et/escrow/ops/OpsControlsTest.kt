@@ -250,6 +250,20 @@ class OpsControlsTest
         }
 
         @Test
+        fun `Verify ET starts switched off and switching it on takes two people`() {
+            assertFalse(flags.isOn(SystemFlag.VERIFY_ET_ENABLED))
+            assertRejected("needs an approved SET_FLAG request") {
+                jdbc.sql("UPDATE system_flags SET enabled = true, updated_by = 'x' WHERE key = 'verify_et_enabled'").update()
+            }
+            val request = approvals.request("SET_FLAG", mapOf("key" to "verify_et_enabled", "enabled" to true), "go live", maker)
+            assertFailsWith<IllegalApprovalException> { approvals.approve(request.id, maker) }
+            approvals.approve(request.id, checker)
+            assertTrue(flags.isOn(SystemFlag.VERIFY_ET_ENABLED))
+            assertTrue(flags.makeSafe(SystemFlag.VERIFY_ET_ENABLED, maker, "vendor outage"), "switching off is one person's call")
+            assertFalse(flags.isOn(SystemFlag.VERIFY_ET_ENABLED))
+        }
+
+        @Test
         fun `system flag and limit histories are append-only`() {
             flags.pausePayouts(maker, "history")
             approvals.approve(resumeRequest().id, checker)

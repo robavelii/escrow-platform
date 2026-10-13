@@ -14,6 +14,9 @@ enum class SystemFlag(
 ) {
     /** When true, the payout worker submits nothing. Checked inside every payout transaction. */
     PAYOUTS_PAUSED("payouts_paused", safeValue = true),
+
+    /** When false, nothing is sent to Verify.ET: deposit-by-reference claims queue and other paths carry deposits. */
+    VERIFY_ET_ENABLED("verify_et_enabled", safeValue = false),
 }
 
 /** Limits on money in motion. Values are seeded once from configuration; later changes need maker-checker. */

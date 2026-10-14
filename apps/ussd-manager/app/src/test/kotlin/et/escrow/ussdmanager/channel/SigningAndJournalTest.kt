@@ -5,6 +5,7 @@ import et.escrow.ussdmanager.journal.IllegalJournalTransition
 import et.escrow.ussdmanager.journal.Journal
 import et.escrow.ussdmanager.journal.JournalCorruptException
 import et.escrow.ussdmanager.journal.JournalState
+import org.json.JSONArray
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -42,6 +43,26 @@ class RequestSignerTest {
                     ByteArray(0),
                 ).endsWith("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
         )
+    }
+
+    @Test
+    fun `the canonical text matches every vector the backend is tested with`() {
+        val vectors = JSONArray(File(System.getProperty("device.canonical") ?: error("device.canonical is not set")).readText())
+        assertTrue(vectors.length() >= 4)
+        for (i in 0 until vectors.length()) {
+            val vector = vectors.getJSONObject(i)
+            assertEquals(
+                vector.getString("canonical"),
+                RequestSigner.canonical(
+                    vector.getString("method"),
+                    vector.getString("path"),
+                    vector.getString("timestamp"),
+                    vector.getString("nonce"),
+                    vector.getString("body").toByteArray(Charsets.UTF_8),
+                ),
+                vector.getString("name"),
+            )
+        }
     }
 
     @Test

@@ -75,6 +75,10 @@ android {
             val menuScripts = rootProject.file("menu-scripts")
             it.inputs.dir(menuScripts)
             it.systemProperty("menu.scripts", menuScripts.absolutePath)
+            // Request signing is tested against the vectors the backend is tested with too (fixtures/device-api).
+            val canonical = rootProject.file("../../fixtures/device-api/canonical-requests.json")
+            it.inputs.file(canonical)
+            it.systemProperty("device.canonical", canonical.absolutePath)
         }
     }
 

@@ -1,0 +1,38 @@
+[
+  {
+    "name": "the documented example",
+    "method": "get",
+    "path": "/device/v1/commands/next",
+    "timestamp": "1760356800000",
+    "nonce": "nonce",
+    "body": "{}",
+    "canonical": "ESCROW-DEVICE-V1\nGET\n/device/v1/commands/next\n1760356800000\nnonce\n44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+  },
+  {
+    "name": "no body hashes the empty string",
+    "method": "POST",
+    "path": "/p",
+    "timestamp": "1",
+    "nonce": "n",
+    "body": "",
+    "canonical": "ESCROW-DEVICE-V1\nPOST\n/p\n1\nn\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "a query string is part of the path",
+    "method": "GET",
+    "path": "/device/v1/commands/next?wait=30",
+    "timestamp": "1791892800000",
+    "nonce": "AAECAwQFBgcICQoLDA0ODw",
+    "body": "",
+    "canonical": "ESCROW-DEVICE-V1\nGET\n/device/v1/commands/next?wait=30\n1791892800000\nAAECAwQFBgcICQoLDA0ODw\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "a result body, byte for byte, with non-ASCII text",
+    "method": "POST",
+    "path": "/device/v1/commands/019a39bb-3ace-78ed-8416-110daff6de62/result",
+    "timestamp": "1791892800123",
+    "nonce": "_-8AAQIDBAUGBwgJCgsMDQ",
+    "body": "{\"status\":\"FAILED\",\"reason\":\"ማስተላለፍ አልተሳካም\",\"evidence\":{}}",
+    "canonical": "ESCROW-DEVICE-V1\nPOST\n/device/v1/commands/019a39bb-3ace-78ed-8416-110daff6de62/result\n1791892800123\n_-8AAQIDBAUGBwgJCgsMDQ\n199b959413e3e319ff2704469594ffb73125a67ca48fe7a1bdf4412046fb314b"
+  }
+]

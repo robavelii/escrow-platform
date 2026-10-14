@@ -224,6 +224,28 @@ class DeviceApiTest
         }
 
         @Test
+        @Tag("security")
+        fun `no spelling of a device path reaches an endpoint unauthenticated`() {
+            val body = smsEvent(smsBody())
+            val variants =
+                listOf(
+                    "//device/v1/events/sms",
+                    "/device//v1/events/sms",
+                    "/device/v1//events/sms",
+                    "/device/v1/%65vents/sms",
+                    "/device/v1/events;x=1/sms",
+                    "/device/v1/events/sms;jsessionid=1",
+                    "/%64evice/v1/events/sms",
+                    "/device/v1/./events/sms",
+                    "/device/v1/enrolment/../events/sms",
+                )
+            for (path in variants) {
+                val status = send("POST", path, body).statusCode()
+                assertTrue(status in setOf(400, 401, 404), "$path answered $status")
+            }
+        }
+
+        @Test
         fun `a phone re-attests with a signed request and gets a fresh ticket`() {
             val phone = enrol()
             val challenge = read(signedPost(phone, "/device/v1/attestation/challenge", ""))

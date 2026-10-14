@@ -884,6 +884,24 @@
     }
   },
   {
+    "id": "debit_p2p_local_mask_01",
+    "category": "debit_p2p",
+    "kind": "debit",
+    "sender": "127",
+    "received_at": "2026-10-14T10:41:41+03:00",
+    "body": "Dear Hana \nYou have transferred ETB 1.00 to SAMUEL TADESSE (0911****42) on 14/10/2026 10:41:27. Your transaction number is DJE4KQ7M2P. The service fee is  ETB 0.87 and  15% VAT on the service fee is ETB 0.13. Your current E-Money Account  balance is ETB 152.60 To download your payment information please click this link: https://transactioninfo.ethiotelecom.et/receipt/DJE4KQ7M2P.\n\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "counterparty_name": "SAMUEL TADESSE",
+      "counterparty_phone": "0911****42",
+      "transaction_id": "DJE4KQ7M2P",
+      "amount": "1.00",
+      "service_fee": "0.87",
+      "vat": "0.13",
+      "balance": "152.60",
+      "occurred_at": "2026-10-14T10:41:27+03:00"
+    }
+  },
+  {
     "id": "credit_airtime_01",
     "category": "credit_airtime",
     "kind": "ignore",

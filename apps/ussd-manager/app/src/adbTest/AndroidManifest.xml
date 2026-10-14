@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- adbTest only: the shell can dry-run a menu-script flow up to the PIN prompt to check the USSD driver on a
+             real phone. DUMP is held by the adb shell and never granted to a third-party app. -->
+        <receiver
+            android:name="et.escrow.ussdmanager.ussd.UssdDryRunReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="et.escrow.ussdmanager.adbtest.USSD_DRY_RUN" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

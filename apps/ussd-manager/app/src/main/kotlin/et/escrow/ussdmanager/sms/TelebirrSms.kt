@@ -92,7 +92,7 @@ object TelebirrSmsParser {
         )
     private val serviceFee = Regex("""service fee ?(?:\(including 15% VAT\) )?is ETB $AMOUNT""", ignoreCase)
     private val vat = Regex("""15% VAT on the service fee is ETB $AMOUNT""", ignoreCase)
-    private val counterparty = Regex("""\b(?:from|to) ([^()]+?) ?\( ?(\d{12}|2519\*{4}\d{4})\)""")
+    private val counterparty = Regex("""\b(?:from|to) ([^()]+?) ?\( ?(\d{12}|2519\*{4}\d{4}|0\d{3}\*{4}\d{2})\)""")
     private val dayFirst = Regex("""(\d{2})/(\d{2})/(\d{4}) (\d{2}):(\d{2}):(\d{2})""")
     private val yearFirst = Regex("""(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})""")
 

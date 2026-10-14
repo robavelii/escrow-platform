@@ -19,7 +19,10 @@ data class Command(
     val type: CommandType,
     val issuedAt: Instant,
     val expiresAt: Instant,
-    /** Validated per type: PAYOUT has intentId, recipient, amount and currency; BALANCE_CHECK has nothing. */
+    /**
+     * Validated per type: PAYOUT has intentId, recipient, amount, currency and menuScript (the menu script version it
+     * must run with); BALANCE_CHECK has nothing.
+     */
     val payload: Map<String, String>,
 ) {
     /** Redacted: payloads hold phone numbers. */
@@ -107,6 +110,7 @@ class CommandVerifier(
                     ) ||
                         payload["amount"]!!.all { it == '0' || it == '.' } -> "payout with an invalid amount"
                     payload["currency"] != "ETB" -> "payout not in ETB"
+                    !SCRIPT_VERSION.matches(payload["menuScript"].orEmpty()) -> "payout without a menu script version"
                     else -> null
                 }
         }
@@ -121,6 +125,7 @@ class CommandVerifier(
         val MAX_LIFETIME: Duration = Duration.ofMinutes(10)
         private val MSISDN = Regex("^(?:2519\\d{8}|09\\d{8}|07\\d{8}|2517\\d{8})$")
         private val AMOUNT = Regex("^\\d{1,9}(?:\\.\\d{1,2})?$")
+        private val SCRIPT_VERSION = Regex("^[1-9]\\d{0,5}$")
 
         /** The command key from build configuration (base64 SPKI), or null when absent or unreadable. */
         fun commandKey(encoded: String): PublicKey? =

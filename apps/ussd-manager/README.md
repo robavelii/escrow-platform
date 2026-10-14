@@ -2,7 +2,7 @@
 
 Internal native Android app (Kotlin, Jetpack Compose) that runs on the dedicated escrow phone. See `docs/DEVICE_GATEWAY_PLAN.md`.
 
-This build contains the **boot integrity gate** and the **command channel** components (enrolment, signed long-poll, ticket refresh, and the crash-safe journal; see [`docs/DEVICE_API.md`](../../docs/DEVICE_API.md)). It also contains **Telebirr SMS ingest**. USSD execution (3.4) comes later; until then, every command is refused unexecuted.
+This build contains the **boot integrity gate** and the **command channel** components (enrolment, signed long-poll, ticket refresh, and the crash-safe journal; see [`docs/DEVICE_API.md`](../../docs/DEVICE_API.md)). It also contains **Telebirr SMS ingest** and the **USSD executor** (3.4), which runs PAYOUT commands through `*127#` from a signed menu script. The service loop that feeds it commands arrives with the device gateway provider (3.5).
 
 ## Integrity gate
 
@@ -57,6 +57,26 @@ The signing keystore never enters the repository.
 | `command` | `CommandVerifier` (command-key signature, device, expiry, single use, payload), `TicketManager` (re-attests before the 15-minute ticket runs out; locks after a failed attestation), `CommandProcessor` (journal → ack → execute → report, plus crash recovery) |
 | `journal` | `SealedLog`: append-only, AES-GCM-encrypted, fsync'd records. Holds the command journal and the SMS outbox. |
 | `sms` | `TelebirrSmsParser`: sender `127` only, driven by the redacted fixtures in `fixtures/telebirr-sms`. Also `SmsReceiver` (live, guarded by `BROADCAST_SMS`), `InboxScanner` (re-reads the last 3 days to catch missed broadcasts), `SmsIngest`/`SmsOutbox` (once per transaction, encrypted at rest) and `SmsUploader` |
+
+## USSD payouts
+
+| Package | What |
+|---|---|
+| `ussd` | `MenuScript` (the `*127#` menu as data, in [`menu-scripts/`](menu-scripts/README.md)) and `MenuScriptStore` (installs only scripts signed by the command key, newer versions only, re-verified on load). `FlowRunner` walks a flow over a `UssdDriver`. `UssdCommandExecutor` runs PAYOUT commands with it. `AccessibilityUssdDriver` and `UssdAccessibilityService` read and answer the phone app's USSD dialog. `PinVault` holds the PIN under its own Keystore key, which needs the phone unlocked. |
+
+**How a payout runs:**
+- **Before dialling:** it refuses (FAILED, nothing dialled) when the command names a different script version, another accessibility service is on, or no PIN is stored.
+- **Before the PIN:** both confirmation screens must show exactly the command's recipient and amount. Any difference or unexpected screen cancels the session (FAILED).
+- **After the PIN:** anything unexpected is UNKNOWN.
+- **Success** needs the matching debit SMS. The closing popup is not proof, and is dismissed after being read.
+
+**Phone setup:**
+1. Store the PIN on the main screen; it shows only after the integrity gate passes.
+2. Turn on "USSD Manager payouts" in Settings → Accessibility, and nothing else there. On Android 13+, enable "Allow restricted settings" in App info first.
+3. Grant the phone-call permission (`CALL_PHONE`).
+4. Make the **Telebirr SIM the default calling SIM**. If Android asks which SIM to use, no USSD screen appears and the session is cancelled before anything is answered.
+
+The `adbTest` build adds a dry run over adb that walks a flow up to the PIN prompt and cancels (see [`menu-scripts/README.md`](menu-scripts/README.md)). `scripts/ussd-recorder.py` records the real menu when Telebirr changes it.
 
 SMS ingest needs `RECEIVE_SMS` and `READ_SMS`. The app asks for them only after the integrity gate passes. On Android 13+ for a sideloaded APK, first enable "Allow restricted settings" in App info.
 

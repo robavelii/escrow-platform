@@ -1,0 +1,88 @@
+{
+  "_comment": "Screens recorded from *127# on 2026-10-14 (Pixel 7a, ethio telecom SIM), in order, exactly as the phone app showed them. {recipient}, {name} and {amount} replace the real values. Re-record with the adb walker when Telebirr changes its menus; UssdCommandExecutorTest replays these against telebirr.json.",
+  "operator": "telebirr",
+  "recordedAt": "2026-10-14",
+  "flows": {
+    "PAYOUT": [
+      {
+        "message": "Welcome to telebirr\n0 .Change PIN\n1 .Financial Services\n2 .Send Money\n3 .Airtime/Package\n99 .Next\n127 LongCommand\n",
+        "input": true,
+        "buttons": [
+          "CANCEL",
+          "SEND"
+        ]
+      },
+      {
+        "message": "Send Money\n1 .Send Money\n2 .Transfer to Bank\n3 .Transfer To Wallet\n00 .Main Menu\n",
+        "input": true,
+        "buttons": [
+          "CANCEL",
+          "SEND"
+        ]
+      },
+      {
+        "message": "Send money \n1.By Receiver mobile number\n2.Select Beneficiary",
+        "input": true,
+        "buttons": [
+          "CANCEL",
+          "SEND"
+        ]
+      },
+      {
+        "message": "Please Enter the receiver mobile number\r",
+        "input": true,
+        "buttons": [
+          "CANCEL",
+          "SEND"
+        ]
+      },
+      {
+        "message": "To {recipient} {name}\nConfirm:\n1. OK\n0. Cancel",
+        "input": true,
+        "buttons": [
+          "CANCEL",
+          "SEND"
+        ]
+      },
+      {
+        "message": "Enter Amount",
+        "input": true,
+        "buttons": [
+          "CANCEL",
+          "SEND"
+        ]
+      },
+      {
+        "message": "Enter comment to Customer",
+        "input": true,
+        "buttons": [
+          "CANCEL",
+          "SEND"
+        ]
+      },
+      {
+        "message": "You are sending:\nETB {amount} for {recipient} {name}\n1.OK \n0.Cancel",
+        "input": true,
+        "buttons": [
+          "CANCEL",
+          "SEND"
+        ]
+      },
+      {
+        "message": "Enter PIN",
+        "input": true,
+        "buttons": [
+          "CANCEL",
+          "SEND"
+        ]
+      },
+      {
+        "message": "Your request is being processed. Please wait for the confirmation short message from 127.\n",
+        "input": false,
+        "buttons": [
+          "OK"
+        ]
+      }
+    ]
+  }
+}

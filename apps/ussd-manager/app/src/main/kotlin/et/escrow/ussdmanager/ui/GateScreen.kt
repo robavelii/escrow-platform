@@ -22,6 +22,8 @@ fun GateScreen(
     decision: GateDecision?,
     showFailureDetails: Boolean,
     testBuild: Boolean = false,
+    readiness: PayoutReadiness? = null,
+    onStorePin: (CharArray) -> Boolean = { false },
 ) {
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize()) {
@@ -47,6 +49,7 @@ fun GateScreen(
                     GateDecision.Allowed -> {
                         Text(stringResource(R.string.gate_allowed_title), style = MaterialTheme.typography.headlineSmall)
                         Text(stringResource(R.string.gate_allowed_body))
+                        readiness?.let { PayoutSetup(it, onStorePin) }
                     }
                 }
             }

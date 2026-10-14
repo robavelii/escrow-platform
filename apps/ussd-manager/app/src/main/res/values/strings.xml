@@ -8,4 +8,15 @@
     <string name="gate_allowed_body">Local checks passed. Remote attestation and payment commands are not enabled in this build.</string>
     <string name="gate_details_header">Failed checks (debug and test builds only)</string>
     <string name="gate_test_build">TEST BUILD: USB debugging allowed. Cannot enrol with the backend.</string>
+    <string name="ussd_service_label">USSD Manager payouts</string>
+    <string name="ussd_service_description">Runs Telebirr payouts by reading and answering the *127# dialog of the phone app. It reads nothing else.</string>
+    <string name="pin_title">Telebirr PIN</string>
+    <string name="pin_status_set">The PIN is stored, encrypted on this phone.</string>
+    <string name="pin_status_missing">No PIN stored: payouts are refused until one is.</string>
+    <string name="pin_field">Wallet PIN</string>
+    <string name="pin_save">Store PIN</string>
+    <string name="pin_replace">Replace PIN</string>
+    <string name="pin_invalid">A PIN is 4 to 8 digits.</string>
+    <string name="ussd_service_off">The payout accessibility service is off. Turn on "USSD Manager payouts" in Settings → Accessibility.</string>
+    <string name="ussd_other_services">Other accessibility services are on. Payouts are refused until they are turned off.</string>
 </resources>

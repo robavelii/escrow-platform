@@ -26,5 +26,7 @@ forbid 'testOnly' "not a test-only build"
 exported=$(grep -c 'exported(0x01010010)=true' <<<"$MANIFEST" || true)
 if [[ "$exported" != "2" ]]; then echo "FAIL: expected 2 exported components, found $exported"; fail=1; else echo "ok:   only the launcher activity and the SMS receiver are exported"; fi
 expect 'permission\(0x01010006\)="android.permission.BROADCAST_SMS"' "the SMS receiver requires BROADCAST_SMS"
+# The USSD accessibility service is not exported and only the system can bind it.
+expect 'permission\(0x01010006\)="android.permission.BIND_ACCESSIBILITY_SERVICE"' "the USSD accessibility service requires BIND_ACCESSIBILITY_SERVICE"
 
 exit "$fail"

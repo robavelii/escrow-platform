@@ -11,6 +11,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** Where an SMS came from: the live broadcast, or a re-scan of the inbox that catches broadcasts the app missed. */
 enum class SmsSource { BROADCAST, RESCAN }
@@ -143,7 +144,17 @@ class SmsIngest(
             written != null &&
                 (written.isAfter(receivedAt.plus(Duration.ofMinutes(5))) || written.isBefore(receivedAt.minus(plausibleDelay)))
         val event = SmsEvent(key, sender.trim(), receivedAt, body, parsed, suspect, source)
-        return if (outbox.add(event)) IngestResult.Stored(event) else IngestResult.Duplicate
+        if (!outbox.add(event)) return IngestResult.Duplicate
+        for (listener in listeners) runCatching { listener(event) }
+        return IngestResult.Stored(event)
+    }
+
+    private val listeners = CopyOnWriteArrayList<(SmsEvent) -> Unit>()
+
+    /** Calls [listener] with every SMS stored from now on (e.g. a payout waiting for its debit SMS) until closed. */
+    fun subscribe(listener: (SmsEvent) -> Unit): AutoCloseable {
+        listeners += listener
+        return AutoCloseable { listeners -= listener }
     }
 
     private fun sha256(text: String) =

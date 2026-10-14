@@ -86,7 +86,7 @@ The command JSON:
   "type": "PAYOUT | BALANCE_CHECK",
   "issuedAt": "<ISO-8601 instant>",
   "expiresAt": "<ISO-8601 instant, at most 10 minutes after issuedAt>",
-  "payload": { "intentId": "…", "recipient": "<MSISDN>", "amount": "4950.00", "currency": "ETB" }
+  "payload": { "intentId": "…", "recipient": "<MSISDN>", "amount": "4950.00", "currency": "ETB", "menuScript": "1" }
 }
 ```
 
@@ -104,6 +104,21 @@ The command JSON:
 - `REJECTED`: the app refused the command before anything started (bad signature, replay, expired, unsupported). Nothing was done.
 - `FAILED`: definitely not executed, e.g. the USSD menu refused the transfer before the PIN step.
 - `UNKNOWN`: it may have executed (crash, reboot or timeout after the PIN). The backend's resolver takes over, and **the command is never sent again**.
+
+**PAYOUT commands:**
+- **Script version:** `menuScript` names the menu script version the payout must run with. A device holding another version refuses it as FAILED, before dialling.
+- **Evidence:**
+  - always `transcript`: the screens seen, with the typed number and the recipient's name replaced by `<recipient>` and `<name>`
+  - always `menuScript`
+  - on `SUCCEEDED`, also `transactionId`, `serviceFee`, `vat` and `smsDedupeKey` from the matching debit SMS, plus `recipientName` (the account holder Telebirr showed)
+- **What SUCCEEDED means:** the device reports it only when that debit SMS arrived within 3 minutes of the USSD session. The backend still corroborates it (balance delta, Verify.ET in 3.7).
+
+### Menu scripts
+
+`GET /menu-script` (signed, ticket required) returns the current script as `{"script": "<base64url of the JSON bytes>", "signature": "<base64url ECDSA P-256 / SHA-256 by the command key>"}`.
+- **What the device accepts:** only a script that verifies with the built-in command key and is newer than the one it holds. It re-verifies the script whenever it loads it.
+- **Format:** [`apps/ussd-manager/menu-scripts/README.md`](../apps/ussd-manager/menu-scripts/README.md).
+- **Status:** the backend side of this endpoint arrives with the device gateway provider (3.5).
 
 ### Events
 

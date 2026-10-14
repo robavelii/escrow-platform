@@ -20,6 +20,10 @@ import et.escrow.ussdmanager.integrity.IntegrityGate
 import et.escrow.ussdmanager.sms.InboxScanner
 import et.escrow.ussdmanager.sms.Sms
 import et.escrow.ussdmanager.ui.GateScreen
+import et.escrow.ussdmanager.ui.PayoutReadiness
+import et.escrow.ussdmanager.ussd.Ussd
+import et.escrow.ussdmanager.ussd.UssdAccessibilityService
+import et.escrow.ussdmanager.ussd.otherAccessibilityServices
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -29,12 +33,14 @@ import kotlin.time.Duration.Companion.minutes
 class MainActivity : ComponentActivity() {
     private lateinit var gate: IntegrityGate
     private var decision by mutableStateOf<GateDecision?>(null)
+    private var readiness by mutableStateOf<PayoutReadiness?>(null)
 
-    private val smsPermissions = arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS)
+    private val smsPermissions =
+        arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.CALL_PHONE)
 
     private val requestSms =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-            if (granted.values.all { it }) rescanInbox()
+            if (granted[Manifest.permission.READ_SMS] == true) rescanInbox()
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,6 +54,8 @@ class MainActivity : ComponentActivity() {
                 decision,
                 showFailureDetails = BuildConfig.DEBUG || BuildConfig.ADB_TEST_BUILD,
                 testBuild = BuildConfig.ADB_TEST_BUILD,
+                readiness = readiness,
+                onStorePin = ::storePin,
             )
         }
 
@@ -56,7 +64,10 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     decision = withContext(Dispatchers.Default) { gate.evaluate() }
-                    if (decision == GateDecision.Allowed) ensureSmsAccess()
+                    if (decision == GateDecision.Allowed) {
+                        ensureSmsAccess()
+                        readiness = payoutReadiness()
+                    }
                     delay(REVERIFY_INTERVAL)
                 }
             }
@@ -69,6 +80,24 @@ class MainActivity : ComponentActivity() {
         if (missing.isEmpty()) rescanInbox() else requestSms.launch(missing.toTypedArray())
     }
 
+    private fun payoutReadiness() =
+        PayoutReadiness(
+            pinStored = Ussd.pinVault(applicationContext).isSet(),
+            serviceOn = UssdAccessibilityService.current != null,
+            otherServicesOn = otherAccessibilityServices(applicationContext).isNotEmpty(),
+        )
+
+    /** Only while the gate allows access; the vault wipes [pin] whether or not it is valid. */
+    private fun storePin(pin: CharArray): Boolean {
+        if (decision != GateDecision.Allowed) {
+            pin.fill('\u0000')
+            return false
+        }
+        val stored = runCatching { Ussd.pinVault(applicationContext).store(pin) }.isSuccess
+        readiness = payoutReadiness()
+        return stored
+    }
+
     private fun rescanInbox() {
         val context = applicationContext
         lifecycleScope.launch(Dispatchers.IO) { InboxScanner(context, Sms.ingest(context)).rescan() }
@@ -78,6 +107,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         // Leaving the foreground relocks the app; access requires a fresh check on return.
         decision = null
+        readiness = null
     }
 
     private companion object {

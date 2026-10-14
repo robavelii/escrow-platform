@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "operator": "telebirr",
+  "version": 1,
+  "code": "*127#",
+  "recordedAt": "2026-10-14",
+  "values": {
+    "comment": "Escrow payout"
+  },
+  "failures": [
+    "(?i)insufficient",
+    "(?i)invalid",
+    "(?i)not (?:a )?(?:registered|telebirr)",
+    "(?i)not allowed",
+    "(?i)limit",
+    "(?i)try again",
+    "(?i)service (?:is )?(?:not available|unavailable)",
+    "(?i)connection problem"
+  ],
+  "flows": {
+    "PAYOUT": [
+      { "expect": "^Welcome to telebirr\\n", "choose": "^Send Money$" },
+      { "expect": "^Send Money\\n", "choose": "^Send Money$" },
+      { "expect": "^Send money\\n", "choose": "^By Receiver mobile number$" },
+      { "expect": "^Please Enter the receiver mobile number$", "send": "recipient" },
+      {
+        "expect": "^To (?<recipient>0\\d{9}) (?<name>[^\\n]+)\\nConfirm:\\n",
+        "check": ["recipient"],
+        "choose": "^OK$"
+      },
+      { "expect": "^Enter Amount$", "send": "amount" },
+      { "expect": "^Enter comment to Customer$", "send": "comment" },
+      {
+        "expect": "^You are sending:\\nETB (?<amount>\\d[\\d,]*(?:\\.\\d{1,2})?) for (?<recipient>0\\d{9}) (?<name>[^\\n]+)\\n",
+        "check": ["amount", "recipient"],
+        "choose": "^OK$"
+      },
+      { "expect": "^Enter PIN$", "send": "pin" },
+      { "expect": "^Your request is being processed\\. Please wait for the confirmation short message from 127\\.$", "final": true }
+    ],
+    "BALANCE_CHECK": [
+      { "expect": "^Welcome to telebirr\\n", "choose": "^Next$" },
+      { "expect": "^Please select:\\n", "choose": "^My Account$" },
+      { "expect": "^My Account\\n", "choose": "^Query Balance$" },
+      { "expect": "^Enter PIN$", "send": "pin" }
+    ]
+  }
+}

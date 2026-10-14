@@ -51,6 +51,10 @@ android {
         }
     }
 
+    // The adbTest build carries the menu script source for its USSD dry-run receiver. Release builds get scripts only
+    // signed, from the backend.
+    sourceSets.getByName("adbTest").assets.directories += rootProject.file("menu-scripts").path
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -67,6 +71,10 @@ android {
             val fixtures = rootProject.file("../../fixtures/telebirr-sms/fixtures.json")
             it.inputs.file(fixtures)
             it.systemProperty("telebirr.fixtures", fixtures.absolutePath)
+            // Menu scripts are tested against the screens recorded from the real *127# menu.
+            val menuScripts = rootProject.file("menu-scripts")
+            it.inputs.dir(menuScripts)
+            it.systemProperty("menu.scripts", menuScripts.absolutePath)
         }
     }
 

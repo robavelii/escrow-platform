@@ -83,7 +83,10 @@ data class ProviderResult(
  * - [lookupPayout] is read-only and safe to call any number of times.
  */
 interface PaymentProvider {
-    /** Stable identifier used in ledger account codes and stored on intents, e.g. `chapa`, `simulated`. */
+    /**
+     * Stable identifier used in ledger account codes and stored on intents, e.g. `chapa`, `simulated`, or
+     * `telebirr:main` for a provider that pays from one of several wallets.
+     */
     val name: String
 
     val capabilities: ProviderCapabilities
@@ -93,6 +96,12 @@ interface PaymentProvider {
 
     /** Reports what the provider knows about the payout with [reference]. */
     fun lookupPayout(reference: String): ProviderResult
+
+    /**
+     * Whether the provider can take a payout right now. The worker skips a provider that cannot, without counting it
+     * as a failed attempt: e.g. the device gateway while its phone is offline or busy with another payout.
+     */
+    fun available(): Boolean = true
 }
 
 /** The configured payment providers, by name. */
@@ -120,6 +129,6 @@ class PaymentProviders(
     ): List<PaymentProvider> = byName.values.filter { it.capabilities.canPayOut(destination, amount) }
 
     private companion object {
-        val NAME = Regex("^[a-z0-9][a-z0-9_-]*$")
+        val NAME = Regex("^[a-z0-9][a-z0-9_-]*(:[a-z0-9][a-z0-9_-]*)?$")
     }
 }

@@ -28,6 +28,8 @@ data class DeviceSmsReceipt(
     val status: String,
     /** The wallet balance a newly stored SMS states and when, if its own time is plausible: a reading for reconciliation. */
     val walletBalance: Pair<Money, Instant>?,
+    /** What the backend parsed the SMS as; null when IGNORED. */
+    val kind: TelebirrSmsKind? = null,
 )
 
 /**
@@ -77,7 +79,7 @@ class TelebirrDeviceEvents(
             } else {
                 null
             }
-        return DeviceSmsReceipt(receipt.status.name, balance)
+        return DeviceSmsReceipt(receipt.status.name, balance, parsed.kind)
     }
 
     /** The time in the body is within minutes of when the phone received it (one real SMS says the year 2611). */

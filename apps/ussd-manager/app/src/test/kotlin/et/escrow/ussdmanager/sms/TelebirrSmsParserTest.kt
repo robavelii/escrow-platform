@@ -32,9 +32,9 @@ class TelebirrSmsParserTest {
 
     @Test
     fun `the fixture set is the one documented`() {
-        assertEquals(79, fixtures.size)
+        assertEquals(80, fixtures.size)
         val kinds = fixtures.groupingBy { it.getString("kind") }.eachCount()
-        assertEquals(mapOf("credit" to 28, "debit" to 30, "balance" to 9, "ignore" to 12), kinds)
+        assertEquals(mapOf("credit" to 28, "debit" to 31, "balance" to 9, "ignore" to 12), kinds)
     }
 
     @Test

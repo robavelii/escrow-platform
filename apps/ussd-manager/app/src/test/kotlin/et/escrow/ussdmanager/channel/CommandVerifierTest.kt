@@ -65,6 +65,11 @@ class CommandVerifierTest {
         }
         assertEquals("payout not in ETB", invalid(base().also { it.getJSONObject("payload").put("currency", "USD") }))
         assertEquals("payout without an intent id", invalid(base().also { it.getJSONObject("payload").remove("intentId") }))
+        assertEquals("payout without a menu script version", invalid(base().also { it.getJSONObject("payload").remove("menuScript") }))
+        assertEquals(
+            "payout without a menu script version",
+            invalid(base().also { it.getJSONObject("payload").put("menuScript", "latest") }),
+        )
         assertEquals("command without a valid id", invalid(base().put("id", "not-a-uuid")))
         val notAnObject = Envelope("[]".toByteArray(), sign(backend.keys, "[]".toByteArray()))
         assertEquals("unreadable command", assertIs<Verification.Invalid>(verifier.verify(notAnObject, never)).reason)

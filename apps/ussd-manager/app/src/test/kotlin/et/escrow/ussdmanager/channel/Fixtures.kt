@@ -117,7 +117,8 @@ class CommandSigner(
                         UUID.randomUUID().toString(),
                     ).put("recipient", recipient)
                     .put("amount", amount)
-                    .put("currency", "ETB"),
+                    .put("currency", "ETB")
+                    .put("menuScript", "1"),
             )
 }
 

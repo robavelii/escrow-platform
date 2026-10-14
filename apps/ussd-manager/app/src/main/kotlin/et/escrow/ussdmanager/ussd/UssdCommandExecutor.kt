@@ -66,7 +66,7 @@ class UssdCommandExecutor(
                     ussdDone()
                     val named = outcome.captured["name"]?.let { mapOf("recipientName" to it) }.orEmpty()
                     val debit =
-                        awaitDebit(debits, amount, recipient, started)
+                        awaitDebit(debits, amount, recipient, outcome.captured["name"], started)
                             ?: return ExecutionResult(Status.UNKNOWN, "no debit SMS from 127 within $smsTimeout", evidence + named)
                     val sms = debit.parsed
                     ExecutionResult(
@@ -85,11 +85,17 @@ class UssdCommandExecutor(
         }
     }
 
-    /** The debit SMS for this payout: same amount, a compatible (possibly masked) recipient, dated after it started. */
+    /**
+     * The debit SMS for this payout. Every part must be positively shown, never assumed: the same amount, a recipient
+     * number that fits (possibly masked), a recipient name that agrees with the confirmation screen, and a date inside
+     * this session. A debit SMS missing any of them (an airtime or merchant debit of the same amount, say) is not
+     * evidence, and the payout stays UNKNOWN.
+     */
     private fun awaitDebit(
         debits: LinkedBlockingQueue<SmsEvent>,
         amount: String,
         recipient: String,
+        shownName: String?,
         started: java.time.Instant,
     ): SmsEvent? {
         val deadline = System.nanoTime() + smsTimeout.toNanos()
@@ -99,8 +105,14 @@ class UssdCommandExecutor(
             val event = debits.poll(left, TimeUnit.NANOSECONDS) ?: return null
             val sms = event.parsed
             val sameAmount = sms.amount?.let(FlowRunner::centimes) == FlowRunner.centimes(amount)
-            val afterStart = sms.occurredAt?.toInstant()?.let { !it.isBefore(started.minus(CLOCK_SKEW)) } ?: !event.timeSuspect
-            if (sameAmount && afterStart && phoneMatches(sms.counterpartyPhone, recipient)) return event
+            val afterStart = sms.occurredAt?.toInstant()?.let { !it.isBefore(started.minus(CLOCK_SKEW)) } == true && !event.timeSuspect
+            if (sameAmount &&
+                afterStart &&
+                phoneMatches(sms.counterpartyPhone, recipient) &&
+                nameMatches(sms.counterpartyName, shownName)
+            ) {
+                return event
+            }
         }
     }
 
@@ -120,15 +132,33 @@ class UssdCommandExecutor(
 
         /**
          * Whether an SMS's counterparty number fits [local] (`09…`). The SMS may show it in full (`2519…`), masked
-         * internationally (`2519****1234`) or masked locally (`0944****97`); an SMS without a number can't contradict.
+         * internationally (`2519****1234`) or masked locally (`0944****97`). No number is no match.
          */
         fun phoneMatches(
             shown: String?,
             local: String,
         ): Boolean {
-            if (shown == null) return true
+            if (shown == null) return false
             val forms = listOf(local, "251" + local.drop(1))
             return forms.any { form -> form.length == shown.length && shown.indices.all { shown[it] == '*' || shown[it] == form[it] } }
+        }
+
+        /**
+         * Whether the SMS names the account holder the confirmation screen showed. The screen may show fewer names
+         * ("ROBEL" for "ROBEL FEKADU"): every word it shows must appear in the SMS. No name in the SMS is no match.
+         */
+        fun nameMatches(
+            sms: String?,
+            screen: String?,
+        ): Boolean {
+            val smsWords =
+                sms
+                    ?.uppercase()
+                    ?.split(Regex("""\s+"""))
+                    ?.filter { it.isNotEmpty() }
+                    ?.toSet() ?: return false
+            val screenWords = screen?.uppercase()?.split(Regex("""\s+"""))?.filter { it.isNotEmpty() } ?: return false
+            return screenWords.isNotEmpty() && screenWords.all { it in smsWords }
         }
     }
 }

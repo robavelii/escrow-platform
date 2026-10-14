@@ -3,6 +3,7 @@ package et.escrow.api
 import et.escrow.TestcontainersConfiguration
 import et.escrow.devices.DeviceGateway
 import et.escrow.devices.DeviceRequests
+import et.escrow.devices.DeviceStatus
 import et.escrow.devices.Devices
 import et.escrow.devices.DevicesTest
 import et.escrow.devices.EnrolmentCodes
@@ -18,13 +19,17 @@ import et.escrow.ledger.LedgerService
 import et.escrow.ledger.UnknownAccountException
 import et.escrow.ops.Alerts
 import et.escrow.ops.Approvals
+import et.escrow.ops.SystemFlag
+import et.escrow.ops.SystemFlags
 import et.escrow.payments.IntentStatus
 import et.escrow.payments.NewPayout
+import et.escrow.payments.Observation
 import et.escrow.payments.PaymentIntent
 import et.escrow.payments.PaymentIntents
 import et.escrow.payments.PaymentProviders
 import et.escrow.payments.PayoutDestination
 import et.escrow.payments.PayoutKind
+import et.escrow.payments.PayoutSettlement
 import et.escrow.payments.PayoutWorker
 import et.escrow.recon.BalanceSource
 import et.escrow.recon.ReconStatus
@@ -104,6 +109,8 @@ class DeviceGatewayTest
         private val escrows: EscrowService,
         private val ledger: LedgerService,
         private val alerts: Alerts,
+        private val flags: SystemFlags,
+        private val settlement: PayoutSettlement,
         private val reconciliation: WalletReconciliation,
         private val jdbc: JdbcClient,
         private val tx: TransactionTemplate,
@@ -309,6 +316,19 @@ class DeviceGatewayTest
             return escrows.confirmReceipt(escrow.id, buyer)
         }
 
+        /** The payout worker's first step for [escrow] alone (other test classes share the database). */
+        private fun prepare(escrow: EscrowView): PaymentIntent? {
+            val others =
+                jdbc
+                    .sql("SELECT id FROM escrows WHERE state IN ('RELEASE_PENDING', 'REFUND_PENDING') AND id <> :id")
+                    .param("id", escrow.id)
+                    .query(UUID::class.java)
+                    .list()
+                    .filterNotNull()
+                    .toMutableSet()
+            return worker.prepareNext(skipped = others)
+        }
+
         /** Runs the payout worker for [escrow] alone (other test classes share the database). */
         private fun submit(escrow: EscrowView): PaymentIntent? {
             val others =
@@ -359,7 +379,10 @@ class DeviceGatewayTest
                     .sql(
                         """
                         UPDATE device_commands
-                        SET issued_at = issued_at - CAST(:by AS interval), expires_at = expires_at - CAST(:by AS interval)
+                        SET issued_at = issued_at - CAST(:by AS interval), expires_at = expires_at - CAST(:by AS interval),
+                            delivered_at = delivered_at - CAST(:by AS interval), verified_at = verified_at - CAST(:by AS interval),
+                            started_at = started_at - CAST(:by AS interval), ussd_done_at = ussd_done_at - CAST(:by AS interval),
+                            reported_at = reported_at - CAST(:by AS interval)
                         WHERE id = :id
                         """.trimIndent(),
                     ).param("by", "${by.toSeconds()} seconds")
@@ -526,14 +549,25 @@ class DeviceGatewayTest
 
         @Test
         @Tag("security")
-        fun `a started payout reported FAILED is trusted only from an active phone`() {
+        fun `a started payout reported FAILED counts only after a quiet time, from an active phone, and its retry settles`() {
             val phone = payoutPhone()
-            val escrow = releasePending()
+            val to = number()
+            val escrow = releasePending(to)
             val intent = assertNotNull(submit(escrow))
             val id = startPayout(phone)
             assertEquals(204, result(phone, id, "FAILED", "the menu refused the transfer").statusCode())
-            assertEquals(IntentStatus.FAILED, status(intent))
+            assertEquals(IntentStatus.SUBMITTED, status(intent), "a debit SMS may still be on its way")
+            age(id, Duration.ofMinutes(7))
+            assertEquals(IntentStatus.FAILED, gateway.settle(UUID.fromString(id)))
             assertEquals(EscrowState.RELEASE_PENDING, state(escrow))
+
+            // The retry pays the same amount to the same number. Its SMS was written after the first attempt had
+            // reported, so it cannot be the first attempt's, and it settles the retry.
+            val retry = assertNotNull(submit(escrow))
+            startPayout(phone)
+            assertEquals(202, sms(phone, "4,950.00", to).statusCode())
+            assertEquals(IntentStatus.SUCCEEDED, status(retry))
+            assertEquals(EscrowState.RELEASED, state(escrow))
 
             val other = payoutPhone()
             val second = releasePending()
@@ -542,6 +576,63 @@ class DeviceGatewayTest
             devices.quarantine(other.uuid, "integrity check failed", "test")
             assertEquals(204, result(other, id2, "FAILED", "the menu refused the transfer", ticket = null).statusCode())
             assertEquals(IntentStatus.UNKNOWN, status(intent2), "a quarantined phone's word does not release money again")
+        }
+
+        @Test
+        @Tag("security")
+        fun `a debit SMS during the quiet time settles a payout the phone called FAILED`() {
+            val phone = payoutPhone()
+            val to = number()
+            val escrow = releasePending(to)
+            val intent = assertNotNull(submit(escrow))
+            val id = startPayout(phone)
+            assertEquals(204, result(phone, id, "FAILED", "confirmation screen did not match").statusCode())
+            assertEquals(202, sms(phone, "4,950.00", to).statusCode())
+            assertEquals(IntentStatus.SUCCEEDED, status(intent), "paid, whatever the phone said: never paid twice")
+        }
+
+        @Test
+        @Tag("security")
+        fun `a debit SMS for a payout already failed pauses payouts and quarantines the phone`() {
+            val phone = payoutPhone()
+            val to = number()
+            val escrow = releasePending(to)
+            val intent = assertNotNull(submit(escrow))
+            val id = startPayout(phone)
+            assertEquals(204, result(phone, id, "FAILED", "the menu refused the transfer").statusCode())
+            age(id, Duration.ofMinutes(7))
+            assertEquals(IntentStatus.FAILED, gateway.settle(UUID.fromString(id)))
+            val started =
+                jdbc
+                    .sql("SELECT started_at FROM device_commands WHERE id = :id")
+                    .param("id", UUID.fromString(id))
+                    .query(java.sql.Timestamp::class.java)
+                    .single()
+                    .toInstant()
+            try {
+                assertEquals(202, sms(phone, "4,950.00", to, at = started.plusSeconds(60)).statusCode())
+                assertTrue(flags.isOn(SystemFlag.PAYOUTS_PAUSED), "payouts stop before the escrow is paid again")
+                assertEquals(DeviceStatus.QUARANTINED, devices.find(phone.uuid)!!.status)
+                assertTrue(alerts.open().any { it.kind == DeviceGateway.KIND_CONTRADICTION && it.subject == intent.id.toString() })
+            } finally {
+                val resume =
+                    approvals.request("SET_FLAG", mapOf("key" to "payouts_paused", "enabled" to false), "test over", "user:maker-$tag")
+                approvals.approve(resume.id, "user:checker-$tag")
+            }
+        }
+
+        @Test
+        @Tag("security")
+        fun `operators can free a phone whose started payout will never be reported`() {
+            val phone = payoutPhone()
+            val escrow = releasePending()
+            val intent = assertNotNull(submit(escrow))
+            val id = startPayout(phone)
+            assertNull(submit(releasePending()), "the phone is busy")
+            val request = approvals.request("ABANDON_DEVICE_COMMAND", mapOf("commandId" to id), "phone lost", "user:maker-$tag")
+            approvals.approve(request.id, "user:checker-$tag")
+            assertEquals(IntentStatus.UNKNOWN, status(intent), "it may have been sent: operators resolve it")
+            assertTrue(gateway.available(), "the phone is free again")
         }
 
         @Test
@@ -628,6 +719,33 @@ class DeviceGatewayTest
             val other = submitDirect()
             assertRejected("device_commands_one_open") { insertCommand(other.id, phone.uuid) }
 
+            assertRejected("delivery times are set by the database") {
+                jdbc.sql("UPDATE device_commands SET state = 'EXPIRED', delivered_at = now() WHERE id = :id").param("id", id).update()
+            }
+            settlement.apply(intent.id, Observation.NoAnswer("lost track"), "test")
+            approvals.approve(
+                approvals
+                    .request(
+                        "PAYOUT_NOT_EXECUTED",
+                        mapOf("intentId" to intent.id.toString(), "evidence" to "history"),
+                        "x",
+                        "user:maker-$tag",
+                    ).id,
+                "user:checker-$tag",
+            )
+            assertRejected("settled payout or an unassigned device") {
+                jdbc.sql("UPDATE device_commands SET state = 'DELIVERED' WHERE id = :id").param("id", id).update()
+            }
+            assertEquals(204, call(phone, "GET", NEXT).statusCode(), "a payout operators settled is never delivered")
+            assertRejected("another wallet") {
+                approvals.approve(
+                    approvals
+                        .request("ASSIGN_PAYOUT_DEVICE", mapOf("wallet" to "other-wallet", "deviceId" to phone.id), "x", "user:maker-$tag")
+                        .id,
+                    "user:checker-$tag",
+                )
+            }
+
             devices.quarantine(phone.uuid, "test", "test")
             assertRejected("ACTIVE device with a valid integrity ticket") {
                 jdbc.sql("UPDATE device_commands SET state = 'DELIVERED' WHERE id = :id").param("id", id).update()
@@ -654,6 +772,20 @@ class DeviceGatewayTest
             assertRejected("amount and recipient") { insertCommand(intent.id, phone.uuid, recipient = number()) }
             tx.execute { intents.markUnknown(intent.id, "test", "lost track") }
             assertRejected("SUBMITTED payment intent") { insertCommand(intent.id, phone.uuid) }
+
+            // A number whose debit SMS could never be matched is refused before anything is queued.
+            val unmatchable = releasePending("0712345678")
+            val refused = intents.find(assertNotNull(prepare(unmatchable)).id)
+            assertEquals(IntentStatus.FAILED, worker.execute(refused))
+            assertEquals(
+                0,
+                jdbc
+                    .sql(
+                        "SELECT count(*) FROM device_commands WHERE intent_id = :i",
+                    ).param("i", refused.id)
+                    .query(Long::class.java)
+                    .single(),
+            )
         }
 
         /** A SUBMITTED payout intent for a fresh escrow, without asking the gateway to queue it. */

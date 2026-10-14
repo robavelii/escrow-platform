@@ -1,6 +1,6 @@
 # Device API (wire contract)
 
-How the Telebirr USSD Manager talks to the backend. The app implements this as of roadmap 3.2. The backend endpoints arrive with 3.5 and must follow it exactly; the enrolment and attestation rules behind them already exist (`devices` module, 3.1).
+How the Telebirr USSD Manager talks to the backend. The app implements this as of roadmap 3.2. The backend serves enrolment, attestation and the events as of 3.5 (`api` module, `DeviceApiController`); the command endpoints and `GET /menu-script` follow with the device gateway provider.
 
 Design and threat model: [`DEVICE_GATEWAY_PLAN.md`](DEVICE_GATEWAY_PLAN.md) §4.
 
@@ -56,7 +56,12 @@ Requests that need a current integrity ticket also carry `Authorization: Ticket 
 - `403` type `urn:escrow:problem:attestation-failed`, with `"failure"` (an `AttestationFailure` name)
 - `409` type `urn:escrow:problem:challenge` (used, expired or unknown)
 
-`enrolmentCode` is a one-time code an operator issues in the console, so a valid phone running our signed APK still cannot enrol itself without a person. *(Backend: checked from 3.5.)*
+`enrolmentCode` is a one-time code an operator issues in the console, so a valid phone running our signed APK still cannot enrol itself without a person.
+- **The code:** 12 characters (Crockford base32, dashes ignored). It lives 30 minutes and is stored only as a hash.
+- **Its operator:** each code is bound to the operator who issued it, and each operator holds at most 3 unused codes.
+- **One use:** presenting a code with a fresh challenge uses it up, whatever the outcome.
+- **A bad code** (unknown, expired or used) gets `403` type `urn:escrow:problem:enrolment-code`. A key that is already enrolled gets `409` type `urn:escrow:problem:already-enrolled`.
+- **Rate limit:** the two unsigned enrolment calls share one global limit, 20 a minute by default, with `429` type `urn:escrow:problem:rate-limited`.
 
 ### Attestation (signed, no ticket needed)
 
@@ -122,7 +127,18 @@ The command JSON:
 
 ### Events
 
+**Every signed request:**
+- **Rate limit:** each device is limited to 120 requests a minute by default (`429` type `urn:escrow:problem:rate-limited`).
+- **Body size:** bodies are capped at 64 KB (`413` type `urn:escrow:problem:request-too-large`).
+- **Idempotency:** device routes are outside the customer API's `Idempotency-Key` filter. Devices make retries safe themselves, through SMS dedupe keys and single-use command IDs.
+
 `POST /events/integrity-failed` with `{"reason"}` (signed, no ticket). The backend quarantines the device.
+
+**A quarantined device's SMS and balance events are refused** with `423` type `urn:escrow:problem:device-quarantined`.
+
+`POST /events/balance` (signed, no ticket) with `{"balance": "1234.56", "observedAt": "<instant>", "source": "USSD" | "SMS"}`: a wallet balance the device read.
+- **`200`** with `{"status": "MATCHED" | "SHORTFALL" | "SURPLUS"}`: the balance was reconciled against the ledger (3.6).
+- **`422`** type `urn:escrow:problem:observation-refused`: the reading is too old or dated in the future.
 
 `POST /events/sms` (signed, no ticket, so SMS evidence keeps flowing while a ticket is refreshed) with:
 
@@ -146,7 +162,10 @@ The command JSON:
   - `timeSuspect` marks a body time far from the arrival time. One real SMS says the year 2611.
 - **How the backend must treat it:**
   - **An SMS is a hint, never evidence.** Funding needs a matching balance delta (DEVICE_GATEWAY_PLAN), and the backend re-parses `body` itself.
-  - It deduplicates on `dedupeKey`, through the event inbox (2.3).
+  - It deduplicates on **its own key**, not the device's `dedupeKey`: the transaction ID it parses from `body`, or a hash of the body, through the event inbox (2.3).
+  - A live broadcast and a re-scan of the same SMS are one event. A different body under the same transaction ID is a conflict, kept for review.
+- **What the backend answers:** `202` with `{"status": "ACCEPTED" | "DUPLICATE" | "CONFLICT" | "IGNORED"}`. `IGNORED` means the body isn't a Telebirr transaction SMS.
+- **Balance readings:** the wallet balance in a newly stored SMS is a reading for reconciliation, but only when the time in its body is within minutes of its arrival.
 
 ## The journal and crash recovery (app side)
 

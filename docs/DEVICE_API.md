@@ -1,6 +1,6 @@
 # Device API (wire contract)
 
-How the Telebirr USSD Manager talks to the backend. The app implements this as of roadmap 3.2. The backend serves enrolment, attestation and the events as of 3.5 (`api` module, `DeviceApiController`); the command endpoints and `GET /menu-script` follow with the device gateway provider.
+How the Telebirr USSD Manager talks to the backend. The app implements this as of roadmap 3.2. The backend serves all of it as of 3.5 (`api` module, `DeviceApiController`; the device gateway in `devices.DeviceGateway`).
 
 Design and threat model: [`DEVICE_GATEWAY_PLAN.md`](DEVICE_GATEWAY_PLAN.md) §4.
 
@@ -41,6 +41,8 @@ ESCROW-DEVICE-V1
 <lowercase hex SHA-256 of the body bytes; of the empty string when there is no body>
 ```
 
+Test vectors for this text are in [`fixtures/device-api/canonical-requests.json`](../fixtures/device-api/canonical-requests.json). The app and the backend are both tested against them.
+
 The backend rejects with `401` and type `urn:escrow:problem:request-signature`: an unknown device, a bad signature, a timestamp more than 60 s from its clock, or a nonce seen in the last 10 minutes.
 
 Requests that need a current integrity ticket also carry `Authorization: Ticket <token>`. A missing, expired or revoked ticket gets `401` with type `urn:escrow:problem:ticket-required`, and the app re-attests before trying again.
@@ -74,9 +76,12 @@ Requests that need a current integrity ticket also carry `Authorization: Ticket 
 
 Tickets live at most **15 minutes**. The app refreshes when less than 3 minutes remain.
 
-### Commands (signed, ticket required)
+### Commands (signed; ticket required except for results)
 
 `GET /commands/next` is a long poll: `200` with a command envelope, or `204` after up to 30 s.
+- **Which commands:** the backend issues PAYOUT commands to the phone assigned to the wallet (an approved `ASSIGN_PAYOUT_DEVICE` request), one at a time: a phone gets the next command only once it has reported the last.
+- **Delivery:** each command is delivered once, only to an ACTIVE device holding a valid ticket, and only while at least 60 s of its life remain.
+- **Online:** polling is how the backend knows the phone is there. Payouts wait while the phone has not polled for 2 minutes. Only one poll per device waits at a time; a second, concurrent one returns at once.
 
 ```json
 { "command": "<base64url of the command JSON bytes>", "signature": "<base64url ECDSA P-256 / SHA-256 by the command key>" }
@@ -103,9 +108,14 @@ The command JSON:
 - the type is known, and the payload is valid for it
 - the app holds a current ticket
 
-`POST /commands/{id}/ack` with `{"state": "VERIFIED" | "STARTED" | "USSD_DONE"}`
+`POST /commands/{id}/ack` with `{"state": "VERIFIED" | "STARTED" | "USSD_DONE"}` (ticket required)
+- `204` when accepted, including a repeat of an accepted state. `404` type `urn:escrow:problem:unknown-command` when the command is not this device's.
+- `409` type `urn:escrow:problem:command-state` when the step is out of order (STARTED before VERIFIED), or STARTED comes too late: the command expired, was given up, or already has a result.
+- **STARTED is the gate for dialling.** The app dials only after the backend has accepted STARTED, and the backend accepts it only before the command expires and while the ticket is valid. So a command the backend never saw STARTED for was never dialled, and the backend may fail it safely once it expires.
 
-`POST /commands/{id}/result` with `{"status": "SUCCEEDED" | "FAILED" | "UNKNOWN" | "REJECTED", "reason", "evidence": {...}}`
+`POST /commands/{id}/result` with `{"status": "SUCCEEDED" | "FAILED" | "UNKNOWN" | "REJECTED", "reason", "evidence": {...}}` (no ticket needed, so a result still arrives from a phone whose ticket lapsed)
+- `204` when recorded, or when the same status was already recorded. `409` type `urn:escrow:problem:command-state` for a different status than the one recorded: the first result is final, and the backend raises an alert.
+- Evidence keys other than those listed below are dropped.
 - `REJECTED`: the app refused the command before anything started (bad signature, replay, expired, unsupported). Nothing was done.
 - `FAILED`: definitely not executed, e.g. the USSD menu refused the transfer before the PIN step.
 - `UNKNOWN`: it may have executed (crash, reboot or timeout after the PIN). The backend's resolver takes over, and **the command is never sent again**.
@@ -118,12 +128,31 @@ The command JSON:
   - on `SUCCEEDED`, also `transactionId`, `serviceFee`, `vat` and `smsDedupeKey` from the matching debit SMS, plus `recipientName` (the account holder Telebirr showed)
 - **What SUCCEEDED means:** the device reports it only when that debit SMS arrived within 3 minutes of the USSD session. The backend still corroborates it (balance delta, Verify.ET in 3.7).
 
+**How the backend settles a payout:**
+
+| What it has | Payout |
+|---|---|
+| A debit SMS from this device (`POST /events/sms`), re-parsed by the backend: exactly the amount, a number that fits the recipient, written after STARTED, claimed by no other payout, and fitting no other started payout | SUCCEEDED, whatever the device reported. The fee in the SMS is booked. |
+| No STARTED: the command expired uncollected, expired unstarted, or the device reported before starting | FAILED. Nothing was dialled. |
+| STARTED, then FAILED from a device that is not quarantined | FAILED once 6 minutes have passed since the report (the menu refused the transfer before the PIN). Until then a debit SMS may still prove it was sent, and the retry cannot start. |
+| STARTED, then UNKNOWN or REJECTED, or FAILED from a quarantined device | UNKNOWN |
+| STARTED, then SUCCEEDED or silence, with no fitting SMS 30 minutes after expiry | UNKNOWN |
+
+- **Late SMS:** a debit SMS that arrives later still settles an UNKNOWN payout.
+- **SMS after the report:** an SMS that Telebirr dated more than 5 minutes after a payout's result was reported is not that payout's, because its USSD session was already over.
+- **Ambiguous SMS:** one that still fits more than one started payout settles none, and raises an alert.
+- **Contradictions:** a debit SMS for a payout already recorded as failed, or a success reported for a payout that never started, pauses all payouts and quarantines the device.
+- **Recipients:** payouts go only to Ethio telecom numbers (`09…` or `2519…`), the only form a debit SMS shows that can be matched.
+- **Stuck commands:** if a device will never report a command (lost or wiped), two operators can give it up with `ABANDON_DEVICE_COMMAND`. A queued command expires; a delivered one is recorded as UNKNOWN, which frees the device.
+- **One wallet per device:** a device pays out from one wallet at a time. Delivery and STARTED also need the payout still open and the device still assigned to the wallet.
+- **Trust:** all of this trusts the device key to report SMS faithfully. A device whose key is stolen can forge SMS; wallet reconciliation (and Verify.ET in 3.7) are the checks against that.
+
 ### Menu scripts
 
 `GET /menu-script` (signed, ticket required) returns the current script as `{"script": "<base64url of the JSON bytes>", "signature": "<base64url ECDSA P-256 / SHA-256 by the command key>"}`.
 - **What the device accepts:** only a script that verifies with the built-in command key and is newer than the one it holds. It re-verifies the script whenever it loads it.
 - **Format:** [`apps/ussd-manager/menu-scripts/README.md`](../apps/ussd-manager/menu-scripts/README.md).
-- **Status:** the backend side of this endpoint arrives with the device gateway provider (3.5).
+- **Source:** the backend serves `apps/ussd-manager/menu-scripts/telebirr.json`, packaged at build time, and puts its version in every PAYOUT command. `503` type `urn:escrow:problem:menu-script-unavailable` when there is no script or no command key.
 
 ### Events
 

@@ -70,3 +70,8 @@ tasks.withType<Test> {
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
 }
+
+// The *127# menu script devices run payouts with lives with the app; the backend signs and serves the same file.
+tasks.processResources {
+    from("../apps/ussd-manager/menu-scripts/telebirr.json") { into("menu-scripts") }
+}

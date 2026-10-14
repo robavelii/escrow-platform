@@ -264,7 +264,7 @@ class PayoutWorker(
         if (failures.size >= maxAttempts) return Prepared.Skip(escrow.id, "out of attempts")
         val lastFailure = failures.mapNotNull { it.completedAt }.maxOrNull()
         if (lastFailure != null && lastFailure > asOf.minus(retryDelay)) return Prepared.Skip(escrow.id, "cooling down")
-        val provider = chooseProvider(destination, amount) ?: return Prepared.Skip(escrow.id, "no provider can pay it")
+        val provider = chooseProvider(destination, amount) ?: return Prepared.Skip(escrow.id, "no provider can pay it now")
         if (amount > limits.get(Limit.ESCROW_AMOUNT_MAX)) return Prepared.Skip(escrow.id, "over the per-escrow limit")
         if (!limits.reservePayout(amount)) return Prepared.Skip(escrow.id, "daily payout limit reached")
 
@@ -281,11 +281,11 @@ class PayoutWorker(
         (if (refund) escrow.refundDestination else escrow.payoutDestination)
             ?.let { runCatching { PayoutDestination(it) }.getOrNull() }
 
-    /** First capable provider in registration order; the router (health, limits, cost) replaces this later. */
+    /** First capable and available provider in registration order; the router (health, limits, cost) replaces this later. */
     private fun chooseProvider(
         destination: PayoutDestination,
         amount: Money,
-    ) = providers.capableOfPayout(destination, amount).firstOrNull()
+    ) = providers.capableOfPayout(destination, amount).firstOrNull { it.available() }
 
     private sealed interface Prepared {
         data class Ready(

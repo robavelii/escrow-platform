@@ -1,15 +1,22 @@
 package et.escrow.api
 
 import et.escrow.devices.AttestationOutcome
+import et.escrow.devices.CommandAck
+import et.escrow.devices.CommandReply
+import et.escrow.devices.CommandResultStatus
 import et.escrow.devices.Device
 import et.escrow.devices.DeviceAuthentication
+import et.escrow.devices.DeviceGateway
 import et.escrow.devices.DeviceRequests
 import et.escrow.devices.DeviceStatus
 import et.escrow.devices.Devices
+import et.escrow.devices.MenuScripts
 import et.escrow.devices.RequestFailure
 import et.escrow.devices.SignedDeviceRequest
 import et.escrow.payments.DeviceSmsReport
+import et.escrow.payments.InboxStatus
 import et.escrow.payments.TelebirrDeviceEvents
+import et.escrow.payments.TelebirrSmsKind
 import et.escrow.recon.BalanceSource
 import et.escrow.recon.InvalidObservationException
 import et.escrow.recon.WalletReconciliation
@@ -27,6 +34,8 @@ import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.stereotype.Component
 import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
@@ -155,13 +164,26 @@ data class BalanceEventRequest(
     val source: String,
 )
 
-/** The device API (DEVICE_API.md): enrolment, attestation and events. Commands arrive with the gateway provider. */
+data class CommandAckRequest(
+    val state: String,
+)
+
+data class CommandResultRequest(
+    val status: String,
+    val reason: String? = null,
+    val evidence: Map<String, Any?> = emptyMap(),
+)
+
+/** The device API (DEVICE_API.md): enrolment, attestation, commands, menu scripts and events. */
 @RestController
 @RequestMapping("/device/v1")
 class DeviceApiController(
     private val devices: Devices,
     private val events: TelebirrDeviceEvents,
     private val reconciliation: WalletReconciliation,
+    private val gateway: DeviceGateway,
+    private val menuScripts: MenuScripts,
+    @param:Value("\${devices.commands.poll-wait:PT30S}") private val pollWait: Duration,
 ) {
     @PostMapping("/enrolment/challenge")
     fun enrolmentChallenge(): ResponseEntity<Any> = challenge(devices.enrolmentChallenge())
@@ -203,6 +225,65 @@ class DeviceApiController(
         }
     }
 
+    /** The long poll for the next command: 200 with its signed envelope, or 204 after [pollWait]. Needs a ticket. */
+    @GetMapping("/commands/next")
+    fun nextCommand(request: HttpServletRequest): ResponseEntity<Any> {
+        val device = ticketed(request) ?: return ticketRequired()
+        val command = gateway.next(device.id, pollWait) ?: return ResponseEntity.noContent().build()
+        return ResponseEntity.ok(mapOf("command" to encode(command.command), "signature" to encode(command.signature)))
+    }
+
+    /**
+     * The device's progress on a command. Needs a ticket: the app dials only after STARTED is accepted, so no payout
+     * starts on a device whose integrity is not currently vouched for.
+     */
+    @PostMapping("/commands/{id}/ack")
+    fun ackCommand(
+        request: HttpServletRequest,
+        @PathVariable id: String,
+        @RequestBody body: CommandAckRequest,
+    ): ResponseEntity<Any> {
+        val device = ticketed(request) ?: return ticketRequired()
+        val commandId = uuid(id) ?: return unknownCommand()
+        val ack =
+            runCatching { CommandAck.valueOf(body.state) }.getOrNull()
+                ?: return problem(HttpStatus.BAD_REQUEST, "malformed", "The state is VERIFIED, STARTED or USSD_DONE.")
+        return reply(gateway.ack(device.id, commandId, ack))
+    }
+
+    /**
+     * How a command ended. Signed, no ticket needed: a result must reach us even from a device whose ticket lapsed or
+     * that was quarantined since. What it is worth is decided by [DeviceGateway], not here.
+     */
+    @PostMapping("/commands/{id}/result")
+    fun commandResult(
+        request: HttpServletRequest,
+        @PathVariable id: String,
+        @RequestBody body: CommandResultRequest,
+    ): ResponseEntity<Any> {
+        val device = device(request)
+        val commandId = uuid(id) ?: return unknownCommand()
+        val status =
+            runCatching { CommandResultStatus.valueOf(body.status) }.getOrNull()
+                ?: return problem(HttpStatus.BAD_REQUEST, "malformed", "The status is SUCCEEDED, FAILED, UNKNOWN or REJECTED.")
+        val evidence =
+            body.evidence
+                .filterKeys { it in EVIDENCE }
+                .mapNotNull { (key, value) -> (value as? String)?.let { key to it.take(MAX_EVIDENCE) } }
+                .toMap()
+        return reply(gateway.report(device.id, commandId, status, body.reason?.take(MAX_REASON), evidence))
+    }
+
+    /** The current menu script, signed by the command key. Needs a ticket. */
+    @GetMapping("/menu-script")
+    fun menuScript(request: HttpServletRequest): ResponseEntity<Any> {
+        ticketed(request) ?: return ticketRequired()
+        val script =
+            menuScripts.current
+                ?: return problem(HttpStatus.SERVICE_UNAVAILABLE, "menu-script-unavailable", "No signed menu script is available.")
+        return ResponseEntity.ok(mapOf("script" to encode(script.bytes), "signature" to encode(script.signature)))
+    }
+
     @PostMapping("/events/integrity-failed")
     fun integrityFailed(
         request: HttpServletRequest,
@@ -228,6 +309,8 @@ class DeviceApiController(
             events.receiveSms(
                 DeviceSmsReport(device.id, body.dedupeKey, body.sender, body.receivedAt, body.body, body.timeSuspect, body.source),
             )
+        // A new debit SMS may be the evidence a payout waits for: settle it before reading the balance it states.
+        if (receipt.kind == TelebirrSmsKind.DEBIT && receipt.status == InboxStatus.ACCEPTED.name) gateway.debitReceived(device.id)
         receipt.walletBalance?.let { (balance, at) -> observe(device, balance, at, BalanceSource.DEVICE_SMS) }
         return ResponseEntity.accepted().body(mapOf("status" to receipt.status))
     }
@@ -279,6 +362,31 @@ class DeviceApiController(
 
     @ExceptionHandler(UnauthenticatedDevice::class)
     fun unauthenticated(): ResponseEntity<Any> = problem(HttpStatus.UNAUTHORIZED, "request-signature", "The request signature was refused.")
+
+    /** The authenticated device, if the request also carries one of its current integrity tickets. */
+    private fun ticketed(request: HttpServletRequest): Device? {
+        val device = device(request)
+        val token =
+            request
+                .getHeader("Authorization")
+                ?.takeIf { it.startsWith(TICKET) }
+                ?.removePrefix(TICKET)
+                ?.trim() ?: return null
+        return device.takeIf { token.isNotEmpty() && devices.validTicket(it.id, token) }
+    }
+
+    private fun ticketRequired() = problem(HttpStatus.UNAUTHORIZED, "ticket-required", "A current integrity ticket is required.")
+
+    private fun unknownCommand() = problem(HttpStatus.NOT_FOUND, "unknown-command", "No such command for this device.")
+
+    private fun reply(reply: CommandReply): ResponseEntity<Any> =
+        when (reply) {
+            CommandReply.Accepted -> ResponseEntity.noContent().build()
+            CommandReply.NotFound -> unknownCommand()
+            is CommandReply.Refused -> problem(HttpStatus.CONFLICT, "command-state", reply.reason)
+        }
+
+    private fun uuid(text: String) = runCatching { UUID.fromString(text) }.getOrNull()
 
     /** Events from a quarantined device are refused: it may be compromised. */
     private fun activeDevice(request: HttpServletRequest) = device(request).takeIf { it.status == DeviceStatus.ACTIVE }
@@ -332,6 +440,11 @@ class DeviceApiController(
 
     private companion object {
         const val MAX_REASON = 500
+        const val MAX_EVIDENCE = 8_000
+        const val TICKET = "Ticket "
+
+        /** What a PAYOUT result may carry (DEVICE_API.md); anything else is dropped. */
+        val EVIDENCE = setOf("transcript", "menuScript", "transactionId", "serviceFee", "vat", "smsDedupeKey", "recipientName")
         val log = LoggerFactory.getLogger(DeviceApiController::class.java)
     }
 }

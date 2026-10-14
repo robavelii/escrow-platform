@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - "apps/ussd-manager/**"
+      - "fixtures/**"
       - ".github/workflows/ussd-manager.yml"
   push:
     branches: [main]
     paths:
       - "apps/ussd-manager/**"
+      - "fixtures/**"
       - ".github/workflows/ussd-manager.yml"
 
 permissions:

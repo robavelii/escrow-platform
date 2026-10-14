@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - "backend/**"
+      - "fixtures/**"
       - "infra/staging/**"
       - ".github/workflows/backend.yml"
   push:
     branches: [main]
     paths:
       - "backend/**"
+      - "fixtures/**"
       - "infra/staging/**"
       - ".github/workflows/backend.yml"
 

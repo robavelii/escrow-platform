@@ -44,6 +44,7 @@ class DevicesTest
     @Autowired
     constructor(
         private val devices: Devices,
+        private val codes: EnrolmentCodes,
         private val approvals: Approvals,
         private val jdbc: JdbcClient,
         private val tx: TransactionTemplate,
@@ -69,6 +70,9 @@ class DevicesTest
         private val maker = "user:operator-maker"
         private val checker = "user:operator-checker"
 
+        /** A fresh one-time code, from its own operator so no operator reaches the open-code limit. */
+        private fun code() = codes.issue("user:operator-${UUID.randomUUID()}").code
+
         private data class Enrolled(
             val id: UUID,
             val keys: KeyPair,
@@ -78,7 +82,13 @@ class DevicesTest
         private fun enrol(): Enrolled {
             val challenge = devices.enrolmentChallenge()
             val keys = TestAttestation.ecKeys()
-            val outcome = devices.enrol(challenge.id, PKI.encoded(TestAttestation.Options(challenge.nonce, leaf = keys)), "Pixel test")
+            val outcome =
+                devices.enrol(
+                    challenge.id,
+                    PKI.encoded(TestAttestation.Options(challenge.nonce, leaf = keys)),
+                    "Pixel test",
+                    code(),
+                )
             val passed = assertIs<AttestationOutcome.Passed>(outcome)
             return Enrolled(passed.deviceId, keys, passed.ticket)
         }
@@ -133,15 +143,21 @@ class DevicesTest
         fun `a challenge works once, only before it expires, and only for its purpose`() {
             val challenge = devices.enrolmentChallenge()
             val chain = PKI.encoded(TestAttestation.Options(challenge.nonce))
-            assertIs<AttestationOutcome.Passed>(devices.enrol(challenge.id, chain, "first"))
-            assertEquals(AttestationOutcome.Refused(RequestFailure.CHALLENGE_USED), devices.enrol(challenge.id, chain, "replay"))
+            assertIs<AttestationOutcome.Passed>(devices.enrol(challenge.id, chain, "first", code()))
+            assertEquals(AttestationOutcome.Refused(RequestFailure.CHALLENGE_USED), devices.enrol(challenge.id, chain, "replay", code()))
 
             val late = devices.enrolmentChallenge()
             assertEquals(
                 AttestationOutcome.Refused(RequestFailure.CHALLENGE_EXPIRED),
-                devices.enrol(late.id, PKI.encoded(TestAttestation.Options(late.nonce)), "late", Instant.now().plus(Duration.ofMinutes(6))),
+                devices.enrol(
+                    late.id,
+                    PKI.encoded(TestAttestation.Options(late.nonce)),
+                    "late",
+                    code(),
+                    Instant.now().plus(Duration.ofMinutes(6)),
+                ),
             )
-            assertEquals(AttestationOutcome.Refused(RequestFailure.CHALLENGE_UNKNOWN), devices.enrol(UUID.randomUUID(), chain, "x"))
+            assertEquals(AttestationOutcome.Refused(RequestFailure.CHALLENGE_UNKNOWN), devices.enrol(UUID.randomUUID(), chain, "x", code()))
 
             val a = enrol()
             val b = enrol()
@@ -164,6 +180,7 @@ class DevicesTest
                     challenge.id,
                     PKI.encoded(TestAttestation.Options(challenge.nonce, deviceLocked = false)),
                     "unlocked",
+                    code(),
                 )
             assertEquals(AttestationOutcome.Failed(AttestationFailure.BOOTLOADER_UNLOCKED), outcome)
             val recorded =
@@ -180,7 +197,7 @@ class DevicesTest
             revocationListAvailable = false
             try {
                 val challenge = devices.enrolmentChallenge()
-                val outcome = devices.enrol(challenge.id, PKI.encoded(TestAttestation.Options(challenge.nonce)), "offline")
+                val outcome = devices.enrol(challenge.id, PKI.encoded(TestAttestation.Options(challenge.nonce)), "offline", code())
                 assertEquals(AttestationOutcome.Failed(AttestationFailure.REVOCATION_UNAVAILABLE), outcome)
             } finally {
                 revocationListAvailable = true
@@ -263,7 +280,7 @@ class DevicesTest
             assertRejected("never deleted") { jdbc.sql("DELETE FROM devices WHERE id = :id").param("id", device.id).update() }
 
             val challenge = devices.enrolmentChallenge()
-            devices.enrol(challenge.id, PKI.encoded(TestAttestation.Options(challenge.nonce)), "x")
+            devices.enrol(challenge.id, PKI.encoded(TestAttestation.Options(challenge.nonce)), "x", code())
             assertRejected("can only be used, once") {
                 jdbc.sql("UPDATE device_challenges SET used_at = now() WHERE id = :id").param("id", challenge.id).update()
             }

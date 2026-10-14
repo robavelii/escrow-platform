@@ -62,11 +62,17 @@ class UssdCommandExecutorTest {
     ) = UssdCommandExecutor({ script }, driver, vault, { others }, ingest, Duration.ofSeconds(1), smsTimeout)
 
     /** The debit SMS Telebirr sends after a payout, for [amount] to the masked recipient. */
-    private fun debitSms(amount: String = "1.00") {
+    private fun debitSms(
+        amount: String = "1.00",
+        to: String = "$name (0911****44)",
+        dated: Boolean = true,
+        transaction: String = "DJE4KQ7M2P",
+    ) {
         val at = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss").format(Instant.now().atOffset(ZoneOffset.ofHours(3)))
+        val on = if (dated) " on $at" else ""
         ingest.accept(
             "127",
-            "Dear Hana \nYou have transferred ETB $amount to $name (0911****44) on $at. Your transaction number is DJE4KQ7M2P. " +
+            "Dear Hana \nYou have transferred ETB $amount to $to$on. Your transaction number is $transaction. " +
                 "The service fee is  ETB 0.87 and  15% VAT on the service fee is ETB 0.13. " +
                 "Your current E-Money Account  balance is ETB 152.60 " +
                 "\n\nThank you for using telebirr\nEthio telecom",
@@ -117,11 +123,35 @@ class UssdCommandExecutorTest {
     fun `a debit SMS for another amount or recipient is not this payout's evidence`() {
         val telebirr = telebirr().apply { onClose = { debitSms(amount = "2.00") } }
         assertEquals(Status.UNKNOWN, executor(telebirr, smsTimeout = Duration.ofMillis(300)).execute(command()) {}.status)
+        assertFalse(UssdCommandExecutor.phoneMatches(null, recipient), "no number is no match")
         assertTrue(UssdCommandExecutor.phoneMatches("0911****44", recipient))
         assertTrue(UssdCommandExecutor.phoneMatches("2519****3344", recipient))
         assertTrue(UssdCommandExecutor.phoneMatches("251911223344", recipient))
         assertFalse(UssdCommandExecutor.phoneMatches("0911****45", recipient))
         assertFalse(UssdCommandExecutor.phoneMatches("2519****3345", recipient))
+    }
+
+    @Test
+    fun `a debit SMS that does not positively name this payout's recipient and time is not evidence`() {
+        val cases =
+            mapOf(
+                "no recipient number (a merchant or airtime debit)" to
+                    { debitSms(to = "Ethio telecom airtime", transaction = "DJE4KQ7M2A") },
+                "another recipient name" to { debitSms(to = "ABEBE KEBEDE (0911****44)", transaction = "DJE4KQ7M2B") },
+                "no date" to { debitSms(dated = false, transaction = "DJE4KQ7M2C") },
+            )
+        for ((case, sms) in cases) {
+            var stored = 0
+            ingest.subscribe { stored++ }
+            val telebirr = telebirr().apply { onClose = sms }
+            assertEquals(Status.UNKNOWN, executor(telebirr, smsTimeout = Duration.ofMillis(300)).execute(command()) {}.status, case)
+            assertEquals(1, stored, "$case: the SMS was stored and seen, and still not taken as evidence")
+        }
+        assertTrue(UssdCommandExecutor.nameMatches("ROBEL FEKADU", "ROBEL"), "the screen may show fewer names")
+        assertTrue(UssdCommandExecutor.nameMatches("Samuel Tadesse", "SAMUEL TADESSE"))
+        assertFalse(UssdCommandExecutor.nameMatches("ROBELA FEKADU", "ROBEL"))
+        assertFalse(UssdCommandExecutor.nameMatches(null, "ROBEL"))
+        assertFalse(UssdCommandExecutor.nameMatches("ROBEL FEKADU", null))
     }
 
     @Test

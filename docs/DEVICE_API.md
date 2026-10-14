@@ -81,7 +81,7 @@ Tickets live at most **15 minutes**. The app refreshes when less than 3 minutes 
 `GET /commands/next` is a long poll: `200` with a command envelope, or `204` after up to 30 s.
 - **Which commands:** the backend issues PAYOUT commands to the phone assigned to the wallet (an approved `ASSIGN_PAYOUT_DEVICE` request), one at a time: a phone gets the next command only once it has reported the last.
 - **Delivery:** each command is delivered once, only to an ACTIVE device holding a valid ticket, and only while at least 60 s of its life remain.
-- **Online:** polling is how the backend knows the phone is there. Payouts wait while the phone has not polled for 2 minutes.
+- **Online:** polling is how the backend knows the phone is there. Payouts wait while the phone has not polled for 2 minutes. Only one poll per device waits at a time; a second, concurrent one returns at once.
 
 ```json
 { "command": "<base64url of the command JSON bytes>", "signature": "<base64url ECDSA P-256 / SHA-256 by the command key>" }
@@ -134,11 +134,18 @@ The command JSON:
 |---|---|
 | A debit SMS from this device (`POST /events/sms`), re-parsed by the backend: exactly the amount, a number that fits the recipient, written after STARTED, claimed by no other payout, and fitting no other started payout | SUCCEEDED, whatever the device reported. The fee in the SMS is booked. |
 | No STARTED: the command expired uncollected, expired unstarted, or the device reported before starting | FAILED. Nothing was dialled. |
-| STARTED, then FAILED from a device that is not quarantined | FAILED: the menu refused the transfer before the PIN |
+| STARTED, then FAILED from a device that is not quarantined | FAILED once 6 minutes have passed since the report (the menu refused the transfer before the PIN). Until then a debit SMS may still prove it was sent, and the retry cannot start. |
 | STARTED, then UNKNOWN or REJECTED, or FAILED from a quarantined device | UNKNOWN |
 | STARTED, then SUCCEEDED or silence, with no fitting SMS 30 minutes after expiry | UNKNOWN |
 
-A debit SMS that arrives later still settles an UNKNOWN payout. One that fits more than one started payout settles none and raises an alert.
+- **Late SMS:** a debit SMS that arrives later still settles an UNKNOWN payout.
+- **SMS after the report:** an SMS that Telebirr dated more than 5 minutes after a payout's result was reported is not that payout's, because its USSD session was already over.
+- **Ambiguous SMS:** one that still fits more than one started payout settles none, and raises an alert.
+- **Contradictions:** a debit SMS for a payout already recorded as failed, or a success reported for a payout that never started, pauses all payouts and quarantines the device.
+- **Recipients:** payouts go only to Ethio telecom numbers (`09…` or `2519…`), the only form a debit SMS shows that can be matched.
+- **Stuck commands:** if a device will never report a command (lost or wiped), two operators can give it up with `ABANDON_DEVICE_COMMAND`. A queued command expires; a delivered one is recorded as UNKNOWN, which frees the device.
+- **One wallet per device:** a device pays out from one wallet at a time. Delivery and STARTED also need the payout still open and the device still assigned to the wallet.
+- **Trust:** all of this trusts the device key to report SMS faithfully. A device whose key is stolen can forge SMS; wallet reconciliation (and Verify.ET in 3.7) are the checks against that.
 
 ### Menu scripts
 

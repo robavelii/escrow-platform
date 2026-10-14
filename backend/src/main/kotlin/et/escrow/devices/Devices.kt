@@ -70,6 +70,9 @@ enum class RequestFailure {
     SIGNATURE_INVALID,
     ALREADY_ENROLLED,
     DEVICE_UNKNOWN,
+
+    /** The enrolment code is unknown, expired or already used. */
+    ENROLMENT_CODE_INVALID,
 }
 
 sealed interface AttestationOutcome {
@@ -110,6 +113,7 @@ class Devices(
     private val jdbc: JdbcClient,
     private val ids: Ids,
     private val audit: AuditTrail,
+    private val codes: EnrolmentCodes,
     private val verifier: AttestationVerifier,
     private val policy: AttestationPolicySource,
     @param:Value("\${devices.challenge-ttl:PT5M}") private val challengeTtl: Duration,
@@ -130,17 +134,22 @@ class Devices(
         return challenge(ChallengePurpose.ATTEST, deviceId)
     }
 
-    /** Enrols a new device from an attestation chain (leaf first, DER) made with an enrolment challenge. */
+    /**
+     * Enrols a new device from an attestation chain (leaf first, DER) made with an enrolment challenge, and an
+     * operator's one-time [enrolmentCode]. The code is spent by this attempt whatever its outcome.
+     */
     @Transactional
     fun enrol(
         challengeId: UUID,
         chain: List<ByteArray>,
         label: String,
+        enrolmentCode: String,
         now: Instant = Instant.now(),
     ): AttestationOutcome {
         val challenge = consume(challengeId, ChallengePurpose.ENROL, null, now)
         if (challenge is Consumed.Refused) return AttestationOutcome.Refused(challenge.failure)
         challenge as Consumed.Fresh
+        val code = codes.consume(enrolmentCode) ?: return AttestationOutcome.Refused(RequestFailure.ENROLMENT_CODE_INVALID)
         val verified =
             try {
                 verifier.verify(AttestationVerifier.parseChain(chain), challenge.nonce, policy.current(now), now)
@@ -165,6 +174,7 @@ class Devices(
             .param("bootKey", verified.verifiedBootKey)
             .update()
         val attestation = record(deviceId, challengeId, null, verified)
+        codes.attach(code, deviceId)
         audit.record(
             ENTITY,
             deviceId.toString(),
@@ -174,6 +184,8 @@ class Devices(
                 mapOf(
                     "label" to label,
                     "patch" to verified.osPatchLevel,
+                    "enrolmentCode" to code.toString(),
+                    "codeIssuedBy" to codes.issuedBy(code),
                 ),
         )
         return AttestationOutcome.Passed(deviceId, issueTicket(deviceId, attestation))
@@ -195,7 +207,7 @@ class Devices(
         val challenge = consume(challengeId, ChallengePurpose.ATTEST, deviceId, now)
         if (challenge is Consumed.Refused) return AttestationOutcome.Refused(challenge.failure)
         challenge as Consumed.Fresh
-        if (!signedByDevice(device, challenge.nonce, signature)) return AttestationOutcome.Refused(RequestFailure.SIGNATURE_INVALID)
+        if (!verifySignature(device, challenge.nonce, signature)) return AttestationOutcome.Refused(RequestFailure.SIGNATURE_INVALID)
 
         val verified =
             try {
@@ -425,9 +437,10 @@ class Devices(
         return IntegrityTicket(token, expiresAt)
     }
 
-    private fun signedByDevice(
+    /** Whether [signature] is [device]'s key's signature over [data]. */
+    fun verifySignature(
         device: Device,
-        nonce: ByteArray,
+        data: ByteArray,
         signature: ByteArray,
     ): Boolean =
         try {
@@ -440,7 +453,7 @@ class Devices(
                 }
             Signature.getInstance(algorithm).run {
                 initVerify(key)
-                update(nonce)
+                update(data)
                 verify(signature)
             }
         } catch (e: Exception) {

@@ -235,7 +235,7 @@ internal fun writeProblem(
 }
 
 /** Replays a body that was already read, so it can be both hashed and handed to the endpoint. */
-private class CachedBodyRequest(
+internal class CachedBodyRequest(
     request: HttpServletRequest,
     private val body: ByteArray,
 ) : HttpServletRequestWrapper(request) {

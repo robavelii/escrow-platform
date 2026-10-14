@@ -26,11 +26,13 @@ import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.stereotype.Component
+import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.filter.OncePerRequestFilter
+import org.springframework.web.util.UrlPathHelper
 import tools.jackson.databind.json.JsonMapper
 import java.time.Duration
 import java.time.Instant
@@ -54,7 +56,9 @@ class DeviceAuthFilter(
     private val perDeviceLimits = RateLimiterRegistry.of(limit(perDevice))
     private val enrolmentLimit = RateLimiter.of("device-enrolment", limit(enrolment))
 
-    override fun shouldNotFilter(request: HttpServletRequest) = !request.requestURI.startsWith(PREFIX)
+    // Decided on the path Spring routes on (decoded, `;params` removed, `//` collapsed), never the raw URI: otherwise
+    // `//device/v1/...` or `/device/v1/%65vents/...` could reach a controller without passing through here.
+    override fun shouldNotFilter(request: HttpServletRequest) = !routed(request).startsWith(PREFIX)
 
     override fun doFilterInternal(
         request: HttpServletRequest,
@@ -64,7 +68,7 @@ class DeviceAuthFilter(
         val body = request.inputStream.readNBytes(maxBody.toBytes().toInt() + 1)
         if (body.size > maxBody.toBytes()) return writeProblem(json, response, 413, "request-too-large", "The request body is too large.")
         val cached = CachedBodyRequest(request, body)
-        if (request.requestURI in UNSIGNED) {
+        if (routed(request) in UNSIGNED) {
             if (!enrolmentLimit.acquirePermission()) {
                 return writeProblem(
                     json,
@@ -100,6 +104,8 @@ class DeviceAuthFilter(
             }
         }
     }
+
+    private fun routed(request: HttpServletRequest): String = UrlPathHelper.defaultInstance.getPathWithinApplication(request)
 
     private fun limit(perMinute: Int) =
         RateLimiterConfig
@@ -265,7 +271,14 @@ class DeviceApiController(
         }
     }
 
-    private fun device(request: HttpServletRequest) = request.getAttribute(DeviceAuthFilter.DEVICE) as Device
+    /** The authenticated device. A request that somehow reached here without one is refused, never served. */
+    private fun device(request: HttpServletRequest) =
+        request.getAttribute(DeviceAuthFilter.DEVICE) as? Device ?: throw UnauthenticatedDevice()
+
+    private class UnauthenticatedDevice : RuntimeException()
+
+    @ExceptionHandler(UnauthenticatedDevice::class)
+    fun unauthenticated(): ResponseEntity<Any> = problem(HttpStatus.UNAUTHORIZED, "request-signature", "The request signature was refused.")
 
     /** Events from a quarantined device are refused: it may be compromised. */
     private fun activeDevice(request: HttpServletRequest) = device(request).takeIf { it.status == DeviceStatus.ACTIVE }

@@ -11,6 +11,8 @@ import et.escrow.ops.AlertSeverity
 import et.escrow.ops.Alerts
 import et.escrow.ops.Approval
 import et.escrow.ops.ApprovalHandler
+import et.escrow.ops.SystemFlag
+import et.escrow.ops.SystemFlags
 import et.escrow.payments.IntentStatus
 import et.escrow.payments.Observation
 import et.escrow.payments.PaymentProvider
@@ -47,6 +49,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** What a device says about a command it was given (DEVICE_API.md, `POST /commands/{id}/ack`). */
 enum class CommandAck { VERIFIED, STARTED, USSD_DONE }
@@ -104,6 +107,8 @@ class DeviceGateway(
     private val alerts: Alerts,
     private val audit: AuditTrail,
     private val json: JsonMapper,
+    private val devices: Devices,
+    private val flags: SystemFlags,
     @Value("\${payments.telebirr.wallet-id:}") walletId: String,
     @Value("\${payments.device-gateway.fee-reserve:20.00}") feeReserve: String,
     @param:Value("\${payments.device-gateway.command-ttl:PT5M}") private val commandTtl: Duration,
@@ -113,6 +118,7 @@ class DeviceGateway(
 ) {
     val wallet: String? = walletId.ifBlank { null }
     private val feeReserve = Money.parse(feeReserve)
+    private val polling = ConcurrentHashMap.newKeySet<UUID>()
 
     /** The payment provider name, which also names the wallet's ledger accounts: `telebirr:main`. */
     val providerName: String get() = "telebirr:" + (wallet ?: throw IllegalStateException("no Telebirr wallet is configured"))
@@ -180,12 +186,20 @@ class DeviceGateway(
         deviceId: UUID,
         wait: Duration,
     ): IssuedCommand? {
-        val deadline = System.nanoTime() + wait.toNanos()
-        while (true) {
-            tx.execute { deliver(deviceId) }?.let { return it }
-            val left = deadline - System.nanoTime()
-            if (left <= 0) return null
-            Thread.sleep(Duration.ofNanos(left).coerceAtMost(pollInterval))
+        heartbeat(deviceId)
+        // One waiting poll per device: a second one at the same time looks once and returns, so no device can tie up
+        // request threads by polling in parallel.
+        if (!polling.add(deviceId)) return tx.execute { deliver(deviceId) }
+        try {
+            val deadline = System.nanoTime() + wait.toNanos()
+            while (true) {
+                tx.execute { deliver(deviceId) }?.let { return it }
+                val left = deadline - System.nanoTime()
+                if (left <= 0) return null
+                Thread.sleep(Duration.ofNanos(left).coerceAtMost(pollInterval))
+            }
+        } finally {
+            polling.remove(deviceId)
         }
     }
 
@@ -210,6 +224,9 @@ class DeviceGateway(
                     }
                     if (!row.now.isBefore(row.expiresAt)) return CommandReply.Refused("the command has expired")
                     if (!hasValidTicket(deviceId)) return CommandReply.Refused("the device has no valid integrity ticket")
+                    if (!commandLive(commandId)) {
+                        return CommandReply.Refused("the payout is no longer open, or the device no longer pays from the wallet")
+                    }
                     "started_at"
                 }
                 CommandAck.USSD_DONE -> {
@@ -272,6 +289,45 @@ class DeviceGateway(
         return reply
     }
 
+    /**
+     * Operators give up on a command whose device will never report (lost, wiped): a queued one expires, a delivered
+     * one gets an UNKNOWN result in the device's place. That frees the device; the payout itself is then settled by
+     * the usual rules (never started: FAILED; started: UNKNOWN, for the maker-checker resolution of UNKNOWN payouts).
+     */
+    @Transactional
+    fun abandon(
+        commandId: UUID,
+        approval: Approval,
+    ) {
+        val row = lock("id", commandId) ?: throw IllegalArgumentException("no device command $commandId")
+        when {
+            row.state == QUEUED -> expire(row)
+            row.state == DELIVERED && row.resultStatus == null ->
+                jdbc
+                    .sql(
+                        """
+                        UPDATE device_commands
+                        SET result_status = 'UNKNOWN', result_reason = :reason, result_evidence = '{}'::jsonb, reported_at = now()
+                        WHERE id = :id
+                        """.trimIndent(),
+                    ).param("id", commandId)
+                    .param("reason", "abandoned by operators (approval ${approval.id})")
+                    .update()
+            else -> throw IllegalArgumentException("device command $commandId is already finished")
+        }
+        audit.record(
+            ENTITY,
+            commandId.toString(),
+            approval.decidedBy ?: ACTOR,
+            "ABANDONED",
+            after =
+                mapOf(
+                    "approvalId" to approval.id.toString(),
+                ),
+        )
+        settle(commandId)
+    }
+
     /** A new debit SMS from [deviceId]: settles any started payout it corroborates. */
     fun debitReceived(deviceId: UUID) {
         val started =
@@ -301,13 +357,10 @@ class DeviceGateway(
                 }
             val status = settlement.getObject().apply(row.intentId, observation, ACTOR)
             if (verdict is Verdict.Succeeded && status == IntentStatus.FAILED) {
-                alerts.raise(
-                    KIND_CONTRADICTION,
-                    row.intentId.toString(),
-                    AlertSeverity.CRITICAL,
-                    "a debit SMS shows payout ${row.intentId} was sent, but it is recorded as failed",
-                    mapOf("commandId" to row.id.toString(), "transactionId" to verdict.transactionId),
-                    ACTOR,
+                contradiction(
+                    row,
+                    "a debit SMS shows payout ${row.intentId} was sent, but it is recorded as failed and may be paid again",
+                    mapOf("transactionId" to verdict.transactionId),
                 )
             }
             status
@@ -375,6 +428,12 @@ class DeviceGateway(
                 .takeIf { request.destination.scheme == "telebirr" && RECIPIENT.matches(it) }
                 ?: return null to Verdict.Failed("the destination is not a Telebirr mobile number")
         val script = menuScripts.current ?: return null to Verdict.Failed("no signed menu script")
+        // One queue at a time per device, so two workers cannot both find it free.
+        jdbc
+            .sql("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))")
+            .param("key", "device-commands:$device")
+            .query()
+            .singleValue()
         expireOverdue(device)
         if (hasOpenCommand(device)) return null to Verdict.Failed("the payout device is busy with another payout")
 
@@ -458,7 +517,7 @@ class DeviceGateway(
             .query(Long::class.java)
             .single() > 0
 
-    private fun deliver(deviceId: UUID): IssuedCommand? {
+    private fun heartbeat(deviceId: UUID) {
         jdbc
             .sql(
                 """
@@ -467,13 +526,16 @@ class DeviceGateway(
                 """.trimIndent(),
             ).param("device", deviceId)
             .update()
-        return jdbc
+    }
+
+    private fun deliver(deviceId: UUID): IssuedCommand? =
+        jdbc
             .sql(
                 """
                 UPDATE device_commands SET state = 'DELIVERED'
                 WHERE id = (SELECT id FROM device_commands
                             WHERE device_id = :device AND state = 'QUEUED' AND now() < expires_at - interval '60 seconds'
-                              AND device_has_valid_ticket(:device)
+                              AND device_has_valid_ticket(:device) AND device_command_live(id)
                             ORDER BY created_at LIMIT 1
                             FOR UPDATE SKIP LOCKED)
                 RETURNING id, command, signature
@@ -483,7 +545,6 @@ class DeviceGateway(
             .optional()
             .orElse(null)
             ?.also { audit.record(ENTITY, it.id.toString(), "device:$deviceId", "DELIVERED") }
-    }
 
     // Judging the evidence ---------------------------------------------------------------------------------------------
 
@@ -546,14 +607,7 @@ class DeviceGateway(
                     Verdict.Pending
                 }
             CommandResultStatus.SUCCEEDED.name -> {
-                alerts.raise(
-                    KIND_CONTRADICTION,
-                    row.intentId.toString(),
-                    AlertSeverity.CRITICAL,
-                    "the device reported success for a payout it never started",
-                    mapOf("commandId" to row.id.toString(), "deviceId" to row.deviceId.toString()),
-                    ACTOR,
-                )
+                contradiction(row, "the device reported success for a payout it never started", emptyMap())
                 Verdict.Unknown("the device reported success for a payout it never started")
             }
             else -> Verdict.Failed("the device did not start the payout (${row.resultStatus}: ${row.resultReason ?: "no reason"})")
@@ -564,10 +618,11 @@ class DeviceGateway(
         val waiting = row.now.isBefore(row.expiresAt.plus(resultDeadline))
         return when (row.resultStatus) {
             CommandResultStatus.FAILED.name ->
-                if (deviceActive(row.deviceId)) {
-                    Verdict.Failed("the transfer stopped before it was sent: ${row.resultReason ?: "no reason"}")
-                } else {
-                    Verdict.Unknown("a quarantined device reported the payout as failed")
+                when {
+                    !deviceActive(row.deviceId) -> Verdict.Unknown("a quarantined device reported the payout as failed")
+                    // A debit SMS may still be on its way if the device is wrong; failing at once would pay again.
+                    row.now.isBefore(row.reportedAt!!.plus(FAILED_QUIET)) -> Verdict.Pending
+                    else -> Verdict.Failed("the transfer stopped before it was sent: ${row.resultReason ?: "no reason"}")
                 }
             CommandResultStatus.REJECTED.name -> Verdict.Unknown("the device rejected the command after starting it")
             CommandResultStatus.UNKNOWN.name -> Verdict.Unknown(row.resultReason ?: "the device does not know whether it was sent")
@@ -614,7 +669,9 @@ class DeviceGateway(
             if (parsed.kind != TelebirrSmsKind.DEBIT || parsed.transactionId != sms.key) continue
             if (parsed.amount != row.amount || !phoneMatches(parsed.counterpartyPhone, local)) continue
             if (written.isBefore(row.startedAt!!.minus(SMS_CLOCK_SKEW)) || written.isAfter(sms.receivedAt.plus(SMS_CLOCK_SKEW))) continue
-            if (rivals(row, sms.receivedAt) > 0) {
+            // Telebirr wrote it after this device had reported: its USSD session was over by then, so not its payout.
+            if (row.reportedAt != null && written.isAfter(row.reportedAt.plus(SMS_CLOCK_SKEW))) continue
+            if (rivals(row, sms.receivedAt, written) > 0) {
                 alerts.raise(
                     KIND_AMBIGUOUS_SMS,
                     sms.key,
@@ -626,6 +683,17 @@ class DeviceGateway(
                 continue
             }
             val fee = (parsed.serviceFee ?: Money.ZERO) + (parsed.vat ?: Money.ZERO)
+            if (fee > row.feeReserve) {
+                alerts.raise(
+                    KIND_FEE_OVER_RESERVE,
+                    row.id.toString(),
+                    AlertSeverity.WARNING,
+                    "Telebirr charged ${fee.toPlainString()} ETB, more than the ${row.feeReserve.toPlainString()} ETB fee reserve: " +
+                        "raise payments.device-gateway.fee-reserve, or reconciliation may pause payouts",
+                    mapOf("intentId" to row.intentId.toString()),
+                    ACTOR,
+                )
+            }
             jdbc
                 .sql("UPDATE device_commands SET transaction_id = :txn, fee = :fee, corroborated_at = now() WHERE id = :id")
                 .param("txn", sms.key)
@@ -648,24 +716,53 @@ class DeviceGateway(
         return null
     }
 
-    /** Other started, unsettled payouts of the same device that the same SMS would fit. */
+    /**
+     * Other started, unsettled payouts of the same device that the same SMS would fit: started before it arrived and
+     * not too long after it was written, and not reported before it was written (their session was over by then).
+     */
     private fun rivals(
         row: CommandRow,
         received: Instant,
+        written: Instant,
     ) = jdbc
         .sql(
             """
             SELECT count(*) FROM device_commands
             WHERE device_id = :device AND id <> :id AND started_at IS NOT NULL AND started_at <= :received
+              AND started_at <= CAST(:written AS timestamptz) + CAST(:skew AS interval)
+              AND (reported_at IS NULL OR reported_at >= CAST(:written AS timestamptz) - CAST(:skew AS interval))
               AND transaction_id IS NULL AND amount = :amount AND recipient = :recipient
             """.trimIndent(),
         ).param("device", row.deviceId)
         .param("id", row.id)
         .param("received", Timestamp.from(received))
+        .param("written", Timestamp.from(written))
+        .param("skew", "${SMS_CLOCK_SKEW.toSeconds()} seconds")
         .param("amount", row.amount.centimes)
         .param("recipient", row.recipient)
         .query(Long::class.java)
         .single()
+
+    /**
+     * The device's word and the evidence disagree, so money may leave twice: payouts stop and the device is
+     * quarantined until operators have looked.
+     */
+    private fun contradiction(
+        row: CommandRow,
+        message: String,
+        details: Map<String, Any?>,
+    ) {
+        alerts.raise(
+            KIND_CONTRADICTION,
+            row.intentId.toString(),
+            AlertSeverity.CRITICAL,
+            message,
+            details + mapOf("commandId" to row.id.toString(), "deviceId" to row.deviceId.toString()),
+            ACTOR,
+        )
+        flags.makeSafe(SystemFlag.PAYOUTS_PAUSED, ACTOR, "device payout contradiction: $message")
+        devices.quarantine(row.deviceId, "its payout report contradicts the evidence: $message", ACTOR)
+    }
 
     private fun expire(row: CommandRow) {
         jdbc
@@ -710,6 +807,7 @@ class DeviceGateway(
         val ussdDoneAt: Instant?,
         val resultStatus: String?,
         val resultReason: String?,
+        val reportedAt: Instant?,
         val transactionId: String?,
         val fee: Money?,
         /** The database's clock: every time on the row is from it. */
@@ -753,6 +851,7 @@ class DeviceGateway(
             ussdDoneAt = getTimestamp("ussd_done_at")?.toInstant(),
             resultStatus = getString("result_status"),
             resultReason = getString("result_reason"),
+            reportedAt = getTimestamp("reported_at")?.toInstant(),
             transactionId = getString("transaction_id"),
             fee = getObject("fee")?.let { Money.ofCentimes(getLong("fee")) },
             now = getTimestamp("db_now").toInstant(),
@@ -765,6 +864,13 @@ class DeviceGateway(
             .query(UUID::class.java)
             .optional()
             .orElse(null)
+
+    private fun commandLive(commandId: UUID) =
+        jdbc
+            .sql("SELECT device_command_live(:id)")
+            .param("id", commandId)
+            .query(Boolean::class.java)
+            .single()
 
     private fun hasValidTicket(device: UUID) =
         jdbc
@@ -810,6 +916,7 @@ class DeviceGateway(
         const val KIND_AMBIGUOUS_SMS = "DEVICE_PAYOUT_AMBIGUOUS_SMS"
         const val KIND_RESULT_CONFLICT = "DEVICE_RESULT_CONFLICT"
         const val KIND_FEE_UNKNOWN = "DEVICE_PAYOUT_FEE_UNKNOWN"
+        const val KIND_FEE_OVER_RESERVE = "DEVICE_PAYOUT_FEE_OVER_RESERVE"
         private const val QUEUED = "QUEUED"
         private const val DELIVERED = "DELIVERED"
         private const val EXPIRED = "EXPIRED"
@@ -822,7 +929,15 @@ class DeviceGateway(
 
         /** How far Telebirr's clock, as written in an SMS, may be from ours. */
         private val SMS_CLOCK_SKEW: Duration = Duration.ofMinutes(5)
-        private val RECIPIENT = Regex("^(?:2519\\d{8}|2517\\d{8}|09\\d{8}|07\\d{8})$")
+
+        /**
+         * How long a FAILED from a started payout waits before it counts: longer than an SMS's clock skew, so a debit
+         * SMS from a device that was wrong still arrives in time, and the retry's SMS can never be mistaken for it.
+         */
+        private val FAILED_QUIET: Duration = SMS_CLOCK_SKEW.plusMinutes(1)
+
+        /** Ethio telecom numbers: the ones a Telebirr debit SMS shows in a form we can match (`2519****1234`). */
+        private val RECIPIENT = Regex("^(?:2519\\d{8}|09\\d{8})$")
         private val WALLET = Regex("^[a-z0-9][a-z0-9_-]*$")
         private val log = LoggerFactory.getLogger(DeviceGateway::class.java)
 
@@ -889,6 +1004,23 @@ class DeviceGatewayConfiguration {
         require(commandKey.configured) { "the device gateway needs devices.command-key.private-key" }
         require(menuScripts.current != null) { "the device gateway needs a menu script" }
         return DeviceGatewayProvider(gateway, Money.parse(min), Money.parse(max))
+    }
+}
+
+/** ABANDON_DEVICE_COMMAND {commandId}: frees a device whose open command will never be reported. Maker-checker. */
+@Component
+class AbandonDeviceCommandHandler(
+    private val gateway: DeviceGateway,
+) : ApprovalHandler {
+    override val action = "ABANDON_DEVICE_COMMAND"
+
+    override fun validate(payload: Map<String, Any?>) {
+        UUID.fromString(payload["commandId"] as? String ?: throw IllegalArgumentException("ABANDON_DEVICE_COMMAND needs 'commandId'"))
+    }
+
+    override fun execute(approval: Approval) {
+        validate(approval.payload)
+        gateway.abandon(UUID.fromString(approval.string("commandId")), approval)
     }
 }
 

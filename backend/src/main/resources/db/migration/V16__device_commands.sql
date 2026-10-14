@@ -9,7 +9,9 @@
 --      changes, and commands are never deleted.
 --   3. A device holds at most one open command (queued, or delivered and not yet reported): payouts are sequential.
 --   4. A command is delivered once, to an ACTIVE device holding a valid integrity ticket, and at least 60 s before it
---      expires (the device's clock may be up to 60 s ahead of ours). An expired command is never delivered.
+--      expires (the device's clock may be up to 60 s ahead of ours). An expired command is never delivered. Delivery
+--      and STARTED also need the payout still open and the device still assigned to the wallet; a device pays out
+--      from one wallet at a time.
 --   5. Acknowledgements come in order (VERIFIED, STARTED, USSD_DONE), once each. The app dials only after the backend
 --      has accepted STARTED, and STARTED is accepted only before the command expires, and never once it was given up
 --      as EXPIRED or has a result. So a command without STARTED was never dialled, and one given up never will be.
@@ -46,6 +48,12 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM devices WHERE id = NEW.device_id AND status = 'ACTIVE') THEN
         RAISE EXCEPTION 'only an ACTIVE device can pay out' USING ERRCODE = 'check_violation';
     END IF;
+    -- One wallet per device: its debit SMS must belong to the wallet whose payouts they settle.
+    IF EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (wallet) wallet, device_id FROM payout_device_assignments
+                              ORDER BY wallet, seq DESC) current
+               WHERE current.device_id = NEW.device_id AND current.wallet <> NEW.wallet) THEN
+        RAISE EXCEPTION 'the device already pays out from another wallet' USING ERRCODE = 'check_violation';
+    END IF;
     NEW.assigned_at := now();
     RETURN NEW;
 END
@@ -70,7 +78,7 @@ CREATE TABLE device_commands (
     type           text        NOT NULL CHECK (type IN ('PAYOUT')),
     intent_id      uuid        NOT NULL UNIQUE REFERENCES payment_intents (id),
     amount         bigint      NOT NULL CHECK (amount > 0),
-    recipient      text        NOT NULL CHECK (recipient ~ '^(2519|2517|09|07)[0-9]{8}$'),
+    recipient      text        NOT NULL CHECK (recipient ~ '^(2519|09)[0-9]{8}$'),
     -- Held in flight beside the amount until the payout settles: the most Telebirr may charge for it.
     fee_reserve    bigint      NOT NULL CHECK (fee_reserve >= 0),
     command        bytea       NOT NULL CHECK (length(command) BETWEEN 1 AND 4096),
@@ -107,6 +115,17 @@ CREATE FUNCTION device_has_valid_ticket(device uuid) RETURNS boolean
 $$
 SELECT EXISTS (SELECT 1 FROM integrity_tickets t JOIN devices d ON d.id = t.device_id
                WHERE t.device_id = device AND d.status = 'ACTIVE' AND t.issued_at <= now() AND t.expires_at > now())
+$$;
+
+-- A command may still be delivered and started: its payout is still open (not settled, not given up by operators),
+-- and its device still pays out from its wallet.
+CREATE FUNCTION device_command_live(command_id uuid) RETURNS boolean
+    LANGUAGE sql STABLE AS
+$$
+SELECT EXISTS (SELECT 1 FROM device_commands c JOIN payment_intents i ON i.id = c.intent_id
+               WHERE c.id = command_id AND i.status IN ('SUBMITTED', 'UNKNOWN')
+                 AND c.device_id = (SELECT a.device_id FROM payout_device_assignments a
+                                    WHERE a.wallet = c.wallet ORDER BY a.seq DESC LIMIT 1))
 $$;
 
 CREATE FUNCTION device_commands_guard() RETURNS trigger
@@ -165,11 +184,21 @@ BEGIN
                 RAISE EXCEPTION 'device commands go only to an ACTIVE device with a valid integrity ticket'
                     USING ERRCODE = 'insufficient_privilege';
             END IF;
+            IF NOT device_command_live(OLD.id) THEN
+                RAISE EXCEPTION 'device command % is for a settled payout or an unassigned device', OLD.id
+                    USING ERRCODE = 'check_violation';
+            END IF;
+            IF NEW.expired_at IS DISTINCT FROM OLD.expired_at THEN
+                RAISE EXCEPTION 'delivery times are set by the database' USING ERRCODE = 'insufficient_privilege';
+            END IF;
             NEW.delivered_at := now();
         ELSIF NEW.state = 'EXPIRED' AND (OLD.state = 'QUEUED' OR (OLD.state = 'DELIVERED' AND OLD.started_at IS NULL)) THEN
             IF OLD.state = 'DELIVERED' AND now() < OLD.expires_at THEN
                 RAISE EXCEPTION 'delivered command % can be given up only once it has expired', OLD.id
                     USING ERRCODE = 'check_violation';
+            END IF;
+            IF NEW.delivered_at IS DISTINCT FROM OLD.delivered_at THEN
+                RAISE EXCEPTION 'delivery times are set by the database' USING ERRCODE = 'insufficient_privilege';
             END IF;
             NEW.expired_at := now();
         ELSE
@@ -195,6 +224,10 @@ BEGIN
         IF NOT device_has_valid_ticket(OLD.device_id) THEN
             RAISE EXCEPTION 'a payout starts only on a device with a valid integrity ticket'
                 USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        IF NOT device_command_live(OLD.id) THEN
+            RAISE EXCEPTION 'device command % is for a settled payout or an unassigned device', OLD.id
+                USING ERRCODE = 'check_violation';
         END IF;
         NEW.started_at := now();
     END IF;

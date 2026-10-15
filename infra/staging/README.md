@@ -36,7 +36,10 @@ A hand deploy is overwritten by the next push to `main`. Flyway does not re-run 
 
 ## Using it
 
-The API is at `https://escrow-staging.rfh.et` (for now only `/actuator/health` and `/actuator/info`). The DNS record is an `A` record for `escrow-staging` in the `rfh.et` Cloudflare zone, set to DNS only. The backend has no authentication yet, so add access control to `escrow.caddy` (or Cloudflare Access) before any `/v1` endpoint ships.
+The API is at `https://escrow-staging.rfh.et`. The DNS record is an `A` record for `escrow-staging` in the `rfh.et` Cloudflare zone, set to DNS only.
+
+- **API docs.** Swagger UI is at `https://escrow-staging.rfh.et/swagger-ui/index.html`. It shows the committed core-api and device-api specs, which are also served raw at `/docs/openapi/core-api.yaml` and `/docs/openapi/device-api.yaml`. It is on only with the `staging` profile, which `compose.yml` sets, so rerun `setup-server.sh` once after pulling that change.
+- **Auth.** `/v1/**` and `/admin/v1/**` need Keycloak tokens (docs/IDENTITY.md). Until a Keycloak is set up for staging and `IDENTITY_ISSUER_URI` is put in `backend.env`, every token is refused. Device routes sign their own requests, and the health endpoints are open.
 
 ```bash
 ssh -N -L 8090:127.0.0.1:8090 escrow-staging         # then http://localhost:8090

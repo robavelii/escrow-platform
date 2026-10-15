@@ -1,0 +1,137 @@
+openapi: 3.1.0
+info:
+  title: Escrow admin API
+  version: 1.0.0
+  summary: The operator API for the back-office console.
+  description: |
+    The source of truth for admin-api (IMPLEMENTATION_PLAN §4.4). The backend's controllers implement interfaces
+    generated from this file.
+
+    - **Auth.** A Keycloak access token for the `operator` role, issued to `escrow-backoffice`, with a second factor
+      in `amr` (docs/IDENTITY.md). A token without one is refused with `401` and RFC 9470's
+      `insufficient_user_authentication`, so the console can ask the operator to sign in again.
+    - **Errors.** RFC 9457 `application/problem+json`, with a stable `type` per error.
+    - **Idempotency.** Every mutating operation requires an `Idempotency-Key` header.
+  contact:
+    name: Escrow platform team
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: http://localhost:8080
+    description: Local development
+security:
+  - operatorToken: []
+tags:
+  - name: identity
+    description: Who the operator is.
+paths:
+  /admin/v1/me:
+    get:
+      operationId: getOperator
+      tags: [identity]
+      summary: The signed-in operator
+      description: The operator's user id, roles, and whether the token shows a second factor (always true here).
+      responses:
+        '200':
+          description: The operator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Operator'
+              example:
+                userId: 0199e5c4-9b10-7f22-8e33-1a2b3c4d5e6f
+                roles: [operator]
+                mfa: true
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  securitySchemes:
+    operatorToken:
+      type: openIdConnect
+      openIdConnectUrl: http://localhost:8180/realms/escrow/.well-known/openid-configuration
+      description: A Keycloak access token for the `escrow-api` audience with the `operator` role and a second factor, from `escrow-backoffice`.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Makes the request safe to retry. 1 to 255 visible ASCII characters, unique per intended request.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+        pattern: '^[\x21-\x7e]+$'
+      example: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+  schemas:
+    Operator:
+      type: object
+      additionalProperties: false
+      required: [userId, roles, mfa]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        roles:
+          type: array
+          items:
+            type: string
+            enum: [customer, operator]
+        mfa:
+          type: boolean
+          description: The token shows a second factor.
+    Problem:
+      type: object
+      description: An RFC 9457 problem.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          description: Stable identifier of the error, `urn:escrow:problem:<name>`.
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+  responses:
+    Unauthenticated:
+      description: |
+        No valid access token (`unauthenticated`), or an operator token without a second factor (`mfa-required`, with
+        `WWW-Authenticate: Bearer error="insufficient_user_authentication"`).
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+          example: Bearer error="insufficient_user_authentication", error_description="A second factor is required."
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            unauthenticated:
+              value:
+                type: urn:escrow:problem:unauthenticated
+                title: unauthenticated
+                status: 401
+                detail: A valid access token is required.
+            mfaRequired:
+              value:
+                type: urn:escrow:problem:mfa-required
+                title: mfa required
+                status: 401
+                detail: Sign in again with your second factor.
+    Forbidden:
+      description: The token is valid but does not allow this request (not an operator, or not from the back-office).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:forbidden
+            title: forbidden
+            status: 403
+            detail: This token does not allow this request.

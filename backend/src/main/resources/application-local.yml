@@ -1,0 +1,26 @@
+# `--spring.profiles.active=local`: a developer's machine.
+api:
+  docs:
+    enabled: true
+    # Admin docs belong to the admin-api deployable (roadmap 4.4); locally everything runs together.
+    specs: core-api,admin-api,device-api
+
+springdoc:
+  # Swagger UI needs springdoc on, but it scans nothing: it shows only the hand-written specs below, and the
+  # code-scanned /v3/api-docs stays closed (the security chain only opens its swagger-config).
+  api-docs:
+    enabled: true
+  packages-to-scan: et.escrow.nothing
+  paths-to-match: /nothing/**
+  swagger-ui:
+    enabled: true
+    urls:
+      - name: core-api
+        url: /docs/openapi/core-api.yaml
+      - name: admin-api
+        url: /docs/openapi/admin-api.yaml
+      - name: device-api
+        url: /docs/openapi/device-api.yaml
+
+identity:
+  issuer-uri: http://localhost:8180/realms/escrow

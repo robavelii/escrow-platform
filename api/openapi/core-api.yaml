@@ -1,0 +1,123 @@
+openapi: 3.1.0
+info:
+  title: Escrow core API
+  version: 1.0.0
+  summary: The customer API for the web app, the Telegram Mini App and the mobile apps.
+  description: |
+    The source of truth for core-api (IMPLEMENTATION_PLAN §4.4). The backend's controllers implement interfaces
+    generated from this file, so the code cannot drift from it.
+
+    - **Auth.** A Keycloak access token for the `customer` role, issued to a customer app (docs/IDENTITY.md).
+    - **Errors.** RFC 9457 `application/problem+json`, with a stable `type` per error.
+    - **Idempotency.** Every mutating operation requires an `Idempotency-Key` header. A retry with the same key
+      replays the first response (`Idempotent-Replayed: true`); the same key with a different request is a 422.
+    - **Money** is a decimal string in ETB with at most two decimals, never a float. IDs are UUIDv7 strings.
+  contact:
+    name: Escrow platform team
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: http://localhost:8080
+    description: Local development
+security:
+  - customerToken: []
+tags:
+  - name: identity
+    description: Who the caller is.
+paths:
+  /v1/me:
+    get:
+      operationId: getMe
+      tags: [identity]
+      summary: The signed-in customer
+      description: The caller's user id and roles. A user is created the first time their token reaches the API.
+      responses:
+        '200':
+          description: The caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+              example:
+                userId: 0199e5c4-7a3e-7c41-9d2a-5b8f1e6a2c10
+                roles: [customer]
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  securitySchemes:
+    customerToken:
+      type: openIdConnect
+      openIdConnectUrl: http://localhost:8180/realms/escrow/.well-known/openid-configuration
+      description: A Keycloak access token for the `escrow-api` audience with the `customer` role, from `escrow-web`.
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Makes the request safe to retry. 1 to 255 visible ASCII characters, unique per intended request.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+        pattern: '^[\x21-\x7e]+$'
+      example: 7c2a9e0e-3a4b-4f6d-9b1c-2d8e5f7a0b13
+  schemas:
+    Me:
+      type: object
+      additionalProperties: false
+      required: [userId, roles]
+      properties:
+        userId:
+          type: string
+          format: uuid
+        roles:
+          type: array
+          items:
+            type: string
+            enum: [customer, operator]
+    Problem:
+      type: object
+      description: An RFC 9457 problem.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          description: Stable identifier of the error, `urn:escrow:problem:<name>`.
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+  responses:
+    Unauthenticated:
+      description: No valid access token. `WWW-Authenticate` says why.
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+          example: Bearer error="invalid_token"
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:unauthenticated
+            title: unauthenticated
+            status: 401
+            detail: A valid access token is required.
+    Forbidden:
+      description: The token is valid but does not allow this request (another role or another app).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:forbidden
+            title: forbidden
+            status: 403
+            detail: This token does not allow this request.

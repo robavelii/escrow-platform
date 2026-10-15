@@ -1,0 +1,30 @@
+# `npx @redocly/cli@2.55.0 lint --config api/openapi/redocly.yaml` (CI: .github/workflows/api.yml).
+plugins:
+  - ./escrow-rules.js
+
+extends:
+  - recommended
+
+rules:
+  # The specs describe local development; each environment sets its own server.
+  no-server-example.com: off
+  operation-operationId: error
+  operation-summary: error
+  operation-4xx-response: error
+  security-defined: error
+  no-invalid-media-type-examples: error
+  escrow/problem-errors: error
+  escrow/media-type-examples: error
+
+apis:
+  core@v1:
+    root: core-api.yaml
+    rules:
+      escrow/idempotency-key: error
+  admin@v1:
+    root: admin-api.yaml
+    rules:
+      escrow/idempotency-key: error
+  # Devices make their own requests idempotent (dedupe keys, single-use command ids): DEVICE_API.md.
+  device@v1:
+    root: device-api.yaml

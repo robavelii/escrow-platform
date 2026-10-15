@@ -48,4 +48,4 @@ The `API contracts` workflow runs when anything here changes:
 
 Swagger UI is on with the `local` and `staging` profiles only, at `/swagger-ui/index.html`, and shows these files as committed. Production serves neither the specs nor Swagger UI.
 
-Staging shows core-api and device-api. Admin docs live on the admin-api deployable, which comes with roadmap 4.4.
+Staging shows core-api and device-api. The admin spec is shown only locally, where every role runs together.

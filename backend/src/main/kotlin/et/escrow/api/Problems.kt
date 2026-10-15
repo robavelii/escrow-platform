@@ -7,7 +7,11 @@ import et.escrow.escrow.NotAPartyException
 import et.escrow.escrow.OfferNotFoundException
 import et.escrow.escrow.OfferNotOpenException
 import et.escrow.escrow.OfferUnavailableException
+import et.escrow.ops.AlertNotFoundException
+import et.escrow.ops.ApprovalNotFoundException
+import et.escrow.ops.IllegalApprovalException
 import et.escrow.ops.LimitExceededException
+import et.escrow.ops.UnknownApprovalActionException
 import et.escrow.payments.InvalidReferenceException
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
@@ -41,8 +45,30 @@ class ApiProblems {
 
     // Domain refusals. Details are written here, never copied from the exception: those name internal actors.
 
-    @ExceptionHandler(EscrowNotFoundException::class, OfferNotFoundException::class)
-    fun notFound() = respond(HttpStatus.NOT_FOUND, "not-found", "No such escrow or offer.")
+    @ExceptionHandler(
+        EscrowNotFoundException::class,
+        OfferNotFoundException::class,
+        ApprovalNotFoundException::class,
+        AlertNotFoundException::class,
+    )
+    fun notFound() = respond(HttpStatus.NOT_FOUND, "not-found", "No such thing.")
+
+    // Operators (admin-api) see the approval refusal as written: it names the requester, an operator like them.
+    @ExceptionHandler(IllegalApprovalException::class)
+    fun approvalRefused(e: IllegalApprovalException) =
+        respond(
+            HttpStatus.CONFLICT,
+            if (e.message.orEmpty().contains("already")) "already-decided" else "same-operator",
+            e.message ?: "Not possible for this approval.",
+        )
+
+    @ExceptionHandler(UnknownApprovalActionException::class)
+    fun unknownAction(e: UnknownApprovalActionException) =
+        respond(
+            HttpStatus.UNPROCESSABLE_CONTENT,
+            "invalid-approval",
+            e.message ?: "Unknown action.",
+        )
 
     @ExceptionHandler(OfferUnavailableException::class)
     fun offerUnavailable() = respond(HttpStatus.NOT_FOUND, "offer-unavailable", "There is no open offer for this invite code.")

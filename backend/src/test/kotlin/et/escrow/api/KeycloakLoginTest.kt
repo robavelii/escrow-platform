@@ -40,6 +40,7 @@ import kotlin.test.assertTrue
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = [
+        "admin.cloudflare-access.required=false",
         "audit.anchors.enabled=false",
         "ledger.snapshots.enabled=false",
         "escrow.timers.enabled=false",

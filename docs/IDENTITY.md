@@ -20,7 +20,7 @@ Keycloak issues the tokens. The backend is an OAuth2 resource server: it holds n
 | Routes | Token |
 |---|---|
 | `/v1/**` (core-api) | Role `customer`, issued to a customer client (`identity.customer-clients`, default `escrow-web`) |
-| `/admin/v1/**` (admin-api) | Role `operator`, issued to `escrow-backoffice`, with a second factor in `amr` (`otp`, `hwk` or `swk`) |
+| `/admin/v1/**` (admin-api) | A valid Cloudflare Access assertion first (`Cf-Access-Jwt-Assertion`), then role `operator`, issued to `escrow-backoffice`, with a second factor in `amr` (`otp`, `hwk` or `swk`) |
 | `/device/**` | No token. Devices sign every request (DEVICE_API.md). |
 | `/actuator/health`, `/actuator/info` | Open |
 | Anything else | Closed |
@@ -49,3 +49,23 @@ The realm's redirect URIs are `localhost` only. Each environment sets its real a
 
 - **Customer phone OTP.** Customers will sign in with their phone number and a one-time SMS code (and through Telegram). This needs an SMS provider, which is an owner decision. Until then the web client uses Keycloak's standard login.
 - **WebAuthn for operators.** The realm has the required action, but the operator flow asks for TOTP only.
+
+## Deployables and Cloudflare Access
+
+The same jar runs as either deployable. `app.roles` says which routes it serves:
+
+| `app.roles` | Serves |
+|---|---|
+| `api,admin-api` (default) | Both. For local development and the single-host prototype. |
+| `api` | `/v1/**`. `/admin/v1/**` answers 404. |
+| `admin-api` | `/admin/v1/**`. `/v1/**` answers 404. |
+
+Device routes and health are served by every deployable.
+
+Every `/admin/v1/**` request must carry a valid Cloudflare Access token in `Cf-Access-Jwt-Assertion`. It is checked before the operator token, and a request without one gets `access-required` (403).
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `admin.cloudflare-access.team-domain` | none | e.g. `escrow.cloudflareaccess.com`. Keys come from `https://{team-domain}/cdn-cgi/access/certs`. |
+| `admin.cloudflare-access.audience` | none | The Access application's audience (AUD) tag |
+| `admin.cloudflare-access.required` | `true` | `false` only in the `local` profile. **Without a team domain and audience, every admin request is refused.** |

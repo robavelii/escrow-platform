@@ -11,7 +11,13 @@ info:
     - **Errors.** RFC 9457 `application/problem+json`, with a stable `type` per error.
     - **Idempotency.** Every mutating operation requires an `Idempotency-Key` header. A retry with the same key
       replays the first response (`Idempotent-Replayed: true`); the same key with a different request is a 422.
-    - **Money** is a decimal string in ETB with at most two decimals, never a float. IDs are UUIDv7 strings.
+    - **Money** is an object: `minor`, the amount in centimes as a string of digits, and `currency` (`ETB`). Never a
+      float. IDs are UUIDv7 strings.
+    - **Privacy.** A customer only ever sees escrows they are a party to. Anyone else's escrow is a `404`, exactly like
+      one that does not exist.
+    - **Starting an escrow.** Until customers sign in with their phone number, a counterparty cannot be named up front.
+      One side creates an **offer** and shares its one-time invite code; the other side **claims** it, which creates the
+      escrow with the creator's acceptance already recorded. The claimant then accepts (or cancels).
   contact:
     name: Escrow platform team
   license:
@@ -25,6 +31,12 @@ security:
 tags:
   - name: identity
     description: Who the caller is.
+  - name: offers
+    description: Proposing terms and inviting the other party.
+  - name: escrows
+    description: The escrow lifecycle, from acceptance to release.
+  - name: funding
+    description: Paying the deposit.
 paths:
   /v1/me:
     get:
@@ -46,6 +58,467 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/offers:
+    post:
+      operationId: createOffer
+      tags: [offers]
+      summary: Propose terms and get an invite code for the other party
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfferRequest'
+            example:
+              role: SELLER
+              amount: {minor: '500000', currency: ETB}
+              feePayer: SELLER
+              description: Used Samsung A54, 128 GB, boxed
+              deliveryDeadline: '2026-10-20T15:00:00Z'
+              inspectionHours: 48
+              destination: telebirr:0911000000
+      responses:
+        '201':
+          description: The offer and its invite code. The code is shown only this once.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedOffer'
+              example:
+                inviteCode: K7QXM-2M9PA
+                offer: &offerExample
+                  id: 0199e5c4-5555-7e6f-8a9b-0c1d2e3f4a5b
+                  role: SELLER
+                  amount: {minor: '500000', currency: ETB}
+                  feePayer: SELLER
+                  description: Used Samsung A54, 128 GB, boxed
+                  deliveryDeadline: '2026-10-20T15:00:00Z'
+                  inspectionHours: 48
+                  expiresAt: '2026-10-22T09:00:00Z'
+                  status: OPEN
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    get:
+      operationId: listOffers
+      tags: [offers]
+      summary: The offers the caller created
+      responses:
+        '200':
+          description: Newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfferList'
+              example:
+                items:
+                  - *offerExample
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/offers/{offerId}/withdraw:
+    post:
+      operationId: withdrawOffer
+      tags: [offers]
+      summary: Take back an offer nobody has claimed
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: offerId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Withdrawn.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Offer'
+              example:
+                id: 0199e5c4-5555-7e6f-8a9b-0c1d2e3f4a5b
+                role: SELLER
+                amount: {minor: '500000', currency: ETB}
+                feePayer: SELLER
+                description: Used Samsung A54, 128 GB, boxed
+                deliveryDeadline: '2026-10-20T15:00:00Z'
+                inspectionHours: 48
+                expiresAt: '2026-10-22T09:00:00Z'
+                status: WITHDRAWN
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/offers/claim:
+    post:
+      operationId: claimOffer
+      tags: [offers]
+      summary: Claim an offer with its invite code
+      description: |
+        Creates the escrow with the caller as the other party and the creator's acceptance recorded. The caller gives
+        their own Telebirr number (where they are paid as seller, or refunded as buyer), then accepts the escrow.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimRequest'
+            example:
+              inviteCode: K7QXM-2M9PA
+              destination: telebirr:0922000000
+      responses:
+        '201':
+          $ref: '#/components/responses/Escrow'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No open offer for this code (unknown, already claimed, withdrawn, expired, or the caller's own).
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: urn:escrow:problem:offer-unavailable
+                title: offer unavailable
+                status: 404
+                detail: There is no open offer for this invite code.
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/escrows:
+    get:
+      operationId: listEscrows
+      tags: [escrows]
+      summary: The escrows the caller is a party to
+      responses:
+        '200':
+          description: Newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowList'
+              example:
+                items:
+                  - &escrowExample
+                    id: 0199e5c4-6666-7f70-8b9c-1d2e3f4a5b6c
+                    state: AWAITING_DEPOSIT
+                    role: BUYER
+                    counterpartyId: 0199e5c4-7a3e-7c41-9d2a-5b8f1e6a2c10
+                    amount: {minor: '500000', currency: ETB}
+                    fee: {minor: '5000', currency: ETB}
+                    feePayer: SELLER
+                    deposit: {minor: '500000', currency: ETB}
+                    sellerReceives: {minor: '495000', currency: ETB}
+                    description: Used Samsung A54, 128 GB, boxed
+                    deliveryDeadline: '2026-10-20T15:00:00Z'
+                    inspectionHours: 48
+                    acceptedByYou: true
+                    acceptedByCounterparty: true
+                    actions: [FUND, CANCEL]
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/escrows/{escrowId}:
+    get:
+      operationId: getEscrow
+      tags: [escrows]
+      summary: One escrow
+      parameters:
+        - $ref: '#/components/parameters/EscrowId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Escrow'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/escrows/{escrowId}/history:
+    get:
+      operationId: getEscrowHistory
+      tags: [escrows]
+      summary: What happened to an escrow, oldest first
+      parameters:
+        - $ref: '#/components/parameters/EscrowId'
+      responses:
+        '200':
+          description: Each change of state, and who caused it from the caller's point of view.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/History'
+              example:
+                items:
+                  - {event: CREATED, state: DRAFT, by: COUNTERPARTY, at: '2026-10-15T09:00:00Z'}
+                  - {event: BOTH_ACCEPTED, state: AWAITING_DEPOSIT, by: YOU, at: '2026-10-15T09:05:00Z'}
+                  - {event: DEPOSIT_CONFIRMED, state: FUNDED, by: PLATFORM, at: '2026-10-15T09:20:00Z'}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/escrows/{escrowId}/accept:
+    post:
+      operationId: acceptEscrow
+      tags: [escrows]
+      summary: Accept the terms
+      description: Once both parties have accepted, the escrow waits for the buyer's deposit.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/EscrowId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Escrow'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/escrows/{escrowId}/cancel:
+    post:
+      operationId: cancelEscrow
+      tags: [escrows]
+      summary: Cancel before the deposit
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/EscrowId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Escrow'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/escrows/{escrowId}/funding:
+    get:
+      operationId: getFunding
+      tags: [funding]
+      summary: How the buyer pays the deposit
+      description: |
+        Two ways, both to the escrow's Telebirr wallet:
+
+        - **By reference** (`reference`): send exactly `deposit`, then submit the transaction number from the
+          Telebirr SMS as a deposit claim.
+        - **From the phone** (`device`, when offered): send exactly `device.amount` (a few centimes less than the
+          deposit, unique to this escrow; the platform covers the difference) from `device.from`. It is matched
+          automatically.
+      parameters:
+        - $ref: '#/components/parameters/EscrowId'
+      responses:
+        '200':
+          description: The buyer's payment instructions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Funding'
+              example:
+                deposit: {minor: '500000', currency: ETB}
+                wallet: {number: '0900000000', name: Escrow Wallet}
+                device:
+                  amount: {minor: '499963', currency: ETB}
+                  from: '0922000000'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/escrows/{escrowId}/deposit-claims:
+    post:
+      operationId: submitDepositClaim
+      tags: [funding]
+      summary: Submit the Telebirr transaction number of the deposit
+      description: |
+        Paste the transaction number, the receipt link or the whole Telebirr SMS: only the reference is kept. It is
+        verified against Telebirr's receipt and checked against the escrow before it funds anything.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/EscrowId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DepositClaimRequest'
+            example:
+              reference: DE12ABC345
+      responses:
+        '202':
+          description: Received; verification runs in the background.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DepositClaim'
+              example: &claimExample
+                id: 0199e5c4-8888-7192-8dab-3f4a5b6c7d8e
+                status: PENDING
+                submittedAt: '2026-10-15T09:12:00Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    get:
+      operationId: listDepositClaims
+      tags: [funding]
+      summary: The deposit claims submitted for an escrow
+      parameters:
+        - $ref: '#/components/parameters/EscrowId'
+      responses:
+        '200':
+          description: Oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DepositClaimList'
+              example:
+                items:
+                  - *claimExample
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/escrows/{escrowId}/delivered:
+    post:
+      operationId: markDelivered
+      tags: [escrows]
+      summary: The seller marks the goods or service delivered
+      description: Starts the buyer's inspection window. When it closes without a dispute, the money is released.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/EscrowId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Escrow'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/escrows/{escrowId}/confirm:
+    post:
+      operationId: confirmReceipt
+      tags: [escrows]
+      summary: The buyer confirms receipt, releasing the money to the seller
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/EscrowId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Escrow'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/escrows/{escrowId}/disputes:
+    post:
+      operationId: openDispute
+      tags: [escrows]
+      summary: Either party opens a dispute; an operator decides
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/EscrowId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DisputeRequest'
+            example:
+              reason: The phone does not turn on.
+      responses:
+        '200':
+          $ref: '#/components/responses/Escrow'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
 components:
   securitySchemes:
     customerToken:
@@ -64,7 +537,262 @@ components:
         maxLength: 255
         pattern: '^[\x21-\x7e]+$'
       example: 7c2a9e0e-3a4b-4f6d-9b1c-2d8e5f7a0b13
+    EscrowId:
+      name: escrowId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: 0199e5c4-6666-7f70-8b9c-1d2e3f4a5b6c
   schemas:
+    Money:
+      type: object
+      additionalProperties: false
+      required: [minor, currency]
+      properties:
+        minor:
+          type: string
+          pattern: '^[0-9]{1,18}$'
+          description: The amount in centimes (1 ETB = 100), as a string of digits.
+        currency:
+          type: string
+          enum: [ETB]
+    Destination:
+      type: string
+      pattern: '^telebirr:(09[0-9]{8}|2519[0-9]{8})$'
+      description: A Telebirr mobile number, `telebirr:09…`.
+    Role:
+      type: string
+      enum: [BUYER, SELLER]
+    FeePayer:
+      type: string
+      enum: [BUYER, SELLER]
+    OfferRequest:
+      type: object
+      additionalProperties: false
+      required: [role, amount, feePayer, description, deliveryDeadline, inspectionHours, destination]
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+        amount:
+          $ref: '#/components/schemas/Money'
+        feePayer:
+          $ref: '#/components/schemas/FeePayer'
+        description:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        deliveryDeadline:
+          type: string
+          format: date-time
+        inspectionHours:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 720
+        destination:
+          $ref: '#/components/schemas/Destination'
+    Offer:
+      type: object
+      required: [id, role, amount, feePayer, description, deliveryDeadline, inspectionHours, expiresAt, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        role:
+          $ref: '#/components/schemas/Role'
+        amount:
+          $ref: '#/components/schemas/Money'
+        feePayer:
+          $ref: '#/components/schemas/FeePayer'
+        description:
+          type: string
+        deliveryDeadline:
+          type: string
+          format: date-time
+        inspectionHours:
+          type: integer
+          format: int32
+        expiresAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [OPEN, CLAIMED, WITHDRAWN, EXPIRED]
+        escrowId:
+          type: string
+          format: uuid
+          description: Once claimed.
+    CreatedOffer:
+      type: object
+      required: [offer, inviteCode]
+      properties:
+        offer:
+          $ref: '#/components/schemas/Offer'
+        inviteCode:
+          type: string
+          description: Share it with the other party. Shown only this once.
+    OfferList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Offer'
+    ClaimRequest:
+      type: object
+      additionalProperties: false
+      required: [inviteCode, destination]
+      properties:
+        inviteCode:
+          type: string
+          minLength: 1
+          maxLength: 40
+        destination:
+          $ref: '#/components/schemas/Destination'
+    Escrow:
+      type: object
+      required: [id, state, role, amount, fee, feePayer, deposit, sellerReceives, description, deliveryDeadline,
+                 inspectionHours, acceptedByYou, acceptedByCounterparty, actions]
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [DRAFT, AWAITING_DEPOSIT, DEPOSIT_REVIEW, FUNDED, DELIVERED, DISPUTED, RELEASE_PENDING, PAYOUT_IN_FLIGHT,
+                 PAYOUT_UNKNOWN, RELEASED, REFUND_PENDING, REFUND_IN_FLIGHT, REFUND_UNKNOWN, REFUNDED, CANCELLED, EXPIRED]
+        role:
+          $ref: '#/components/schemas/Role'
+        counterpartyId:
+          type: string
+          format: uuid
+        amount:
+          $ref: '#/components/schemas/Money'
+        fee:
+          $ref: '#/components/schemas/Money'
+        feePayer:
+          $ref: '#/components/schemas/FeePayer'
+        deposit:
+          $ref: '#/components/schemas/Money'
+        sellerReceives:
+          $ref: '#/components/schemas/Money'
+        description:
+          type: string
+        deliveryDeadline:
+          type: string
+          format: date-time
+        inspectionHours:
+          type: integer
+          format: int32
+        acceptedByYou:
+          type: boolean
+        acceptedByCounterparty:
+          type: boolean
+        actions:
+          type: array
+          description: What the caller can do now.
+          items:
+            type: string
+            enum: [ACCEPT, CANCEL, FUND, MARK_DELIVERED, CONFIRM_RECEIPT, OPEN_DISPUTE]
+    EscrowList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Escrow'
+    History:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [event, state, by, at]
+            properties:
+              event:
+                type: string
+              state:
+                type: string
+              by:
+                type: string
+                enum: [YOU, COUNTERPARTY, PLATFORM]
+              at:
+                type: string
+                format: date-time
+    Funding:
+      type: object
+      required: [deposit, wallet]
+      properties:
+        deposit:
+          $ref: '#/components/schemas/Money'
+        wallet:
+          type: object
+          required: [number]
+          properties:
+            number:
+              type: string
+              description: The escrow's Telebirr number, `09…`.
+            name:
+              type: string
+        device:
+          type: object
+          description: Paying from the phone, matched automatically. Absent when not offered for this escrow.
+          required: [amount, from]
+          properties:
+            amount:
+              $ref: '#/components/schemas/Money'
+            from:
+              type: string
+              description: The only number a payment is matched from, `09…`.
+    DepositClaimRequest:
+      type: object
+      additionalProperties: false
+      required: [reference]
+      properties:
+        reference:
+          type: string
+          minLength: 6
+          maxLength: 2000
+          description: The transaction number, the receipt link, or the whole Telebirr SMS.
+    DepositClaim:
+      type: object
+      required: [id, status, submittedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PENDING, VERIFYING, ACCEPTED, REJECTED, REVIEW]
+        decision:
+          type: string
+          description: Why it ended as it did, e.g. `funded`, `wrong_receiver`, `amount_mismatch`.
+        submittedAt:
+          type: string
+          format: date-time
+    DepositClaimList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DepositClaim'
+    DisputeRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
     Me:
       type: object
       additionalProperties: false
@@ -94,6 +822,88 @@ components:
         detail:
           type: string
   responses:
+    Escrow:
+      description: The escrow, as the caller sees it.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Escrow'
+          example:
+            id: 0199e5c4-6666-7f70-8b9c-1d2e3f4a5b6c
+            state: DRAFT
+            role: BUYER
+            counterpartyId: 0199e5c4-7a3e-7c41-9d2a-5b8f1e6a2c10
+            amount: {minor: '500000', currency: ETB}
+            fee: {minor: '5000', currency: ETB}
+            feePayer: SELLER
+            deposit: {minor: '500000', currency: ETB}
+            sellerReceives: {minor: '495000', currency: ETB}
+            description: Used Samsung A54, 128 GB, boxed
+            deliveryDeadline: '2026-10-20T15:00:00Z'
+            inspectionHours: 48
+            acceptedByYou: false
+            acceptedByCounterparty: true
+            actions: [ACCEPT, CANCEL]
+    BadRequest:
+      description: The body is not what this operation takes (`malformed`), or a header is missing or invalid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:malformed
+            title: malformed
+            status: 400
+            detail: The request body is not what this operation takes.
+    NotFound:
+      description: No such thing for this caller. Someone else's escrow looks exactly like one that does not exist.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:not-found
+            title: not found
+            status: 404
+            detail: No such escrow.
+    Conflict:
+      description: Not possible in the current state (`illegal-transition`), or for the caller's side of the deal (`wrong-party`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:illegal-transition
+            title: illegal transition
+            status: 409
+            detail: The escrow is FUNDED; this is not possible now.
+    Unprocessable:
+      description: Understood but refused (`invalid-terms`, `limit-exceeded`, `invalid-reference`, `idempotency-key-reused`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:limit-exceeded
+            title: limit exceeded
+            status: 422
+            detail: The amount is above what one escrow may hold.
+    RateLimited:
+      description: Too many requests from this user or address. Retry after the `Retry-After` seconds.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+          example: 30
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:rate-limited
+            title: rate limited
+            status: 429
+            detail: Too many requests. Try again shortly.
     Unauthenticated:
       description: No valid access token. `WWW-Authenticate` says why.
       headers:

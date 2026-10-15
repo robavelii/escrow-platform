@@ -32,7 +32,17 @@ The `API contracts` workflow runs when anything here changes:
   - every body has an example, using synthetic data only;
   - every mutating core and admin operation requires `Idempotency-Key`.
 - **Breaking changes.** `oasdiff breaking` runs against the PR's base. A breaking change fails the PR unless `info.version`'s major version changes with it.
+- **TypeScript client.** A `typescript-fetch` client is generated for core-api and type-checked, then uploaded as an artifact for the web app and the Telegram Mini App.
 - **Reference docs.** Static Redoc pages for core-api and device-api are uploaded as an artifact for partners. The admin spec is never published.
+
+## Where to read them
+
+| What | Where |
+|---|---|
+| Swagger UI, local | `http://localhost:8080/swagger-ui/index.html`, running with `--spring.profiles.active=local` (all three specs) |
+| Swagger UI, staging | `https://escrow-staging.rfh.et/swagger-ui/index.html` (core and device) |
+| Redoc reference pages | The `api-reference-docs` artifact of the **API contracts** workflow run (GitHub → Actions) |
+| TypeScript client for core-api | The `core-api-typescript-client` artifact of the same run |
 
 ## Swagger UI
 

@@ -1,11 +1,21 @@
 package et.escrow.api
 
+import et.escrow.escrow.EscrowNotFoundException
+import et.escrow.escrow.IllegalTransitionException
+import et.escrow.escrow.InvalidOfferException
+import et.escrow.escrow.NotAPartyException
+import et.escrow.escrow.OfferNotFoundException
+import et.escrow.escrow.OfferNotOpenException
+import et.escrow.escrow.OfferUnavailableException
+import et.escrow.ops.LimitExceededException
+import et.escrow.payments.InvalidReferenceException
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 
 /** A refusal an endpoint throws: answered as an RFC 9457 problem with type `urn:escrow:problem:[type]`. */
 class ApiProblem(
@@ -24,6 +34,38 @@ class ApiProblems {
     /** A body the operation does not take (bad JSON, a missing field, a value outside an enum). */
     @ExceptionHandler(HttpMessageNotReadableException::class)
     fun unreadable() = respond(HttpStatus.BAD_REQUEST, "malformed", "The request body is not what this operation takes.")
+
+    /** A path or query value of the wrong type, e.g. an id that is not a UUID. */
+    @ExceptionHandler(MethodArgumentTypeMismatchException::class)
+    fun mistyped() = respond(HttpStatus.BAD_REQUEST, "malformed", "A value in the request is not of the right type.")
+
+    // Domain refusals. Details are written here, never copied from the exception: those name internal actors.
+
+    @ExceptionHandler(EscrowNotFoundException::class, OfferNotFoundException::class)
+    fun notFound() = respond(HttpStatus.NOT_FOUND, "not-found", "No such escrow or offer.")
+
+    @ExceptionHandler(OfferUnavailableException::class)
+    fun offerUnavailable() = respond(HttpStatus.NOT_FOUND, "offer-unavailable", "There is no open offer for this invite code.")
+
+    @ExceptionHandler(OfferNotOpenException::class)
+    fun offerClosed(e: OfferNotOpenException) = respond(HttpStatus.CONFLICT, "offer-closed", "The offer is ${e.status}, no longer open.")
+
+    @ExceptionHandler(IllegalTransitionException::class)
+    fun illegalTransition(e: IllegalTransitionException) =
+        respond(HttpStatus.CONFLICT, "illegal-transition", "The escrow is ${e.from}; this is not possible now.")
+
+    @ExceptionHandler(NotAPartyException::class)
+    fun wrongParty() = respond(HttpStatus.CONFLICT, "wrong-party", "This step is for the other party.")
+
+    @ExceptionHandler(InvalidOfferException::class)
+    fun invalidTerms(e: InvalidOfferException) = respond(HttpStatus.UNPROCESSABLE_CONTENT, "invalid-terms", e.message ?: "Invalid terms.")
+
+    @ExceptionHandler(LimitExceededException::class)
+    fun limit() = respond(HttpStatus.UNPROCESSABLE_CONTENT, "limit-exceeded", "The amount is above what the platform accepts right now.")
+
+    @ExceptionHandler(InvalidReferenceException::class)
+    fun invalidReference(e: InvalidReferenceException) =
+        respond(HttpStatus.UNPROCESSABLE_CONTENT, "invalid-reference", e.message ?: "No transaction reference found.")
 
     private fun respond(
         status: HttpStatus,

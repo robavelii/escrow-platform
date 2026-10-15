@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   contracts:
-    name: Lint, breaking changes, reference docs
+    name: Lint, breaking changes, client, reference docs
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -70,6 +70,23 @@ jobs:
           for spec in core-api device-api; do
             npx --yes @redocly/cli@2.55.0 build-docs "api/openapi/$spec.yaml" -o "build/api-docs/$spec.html"
           done
+
+      # The TypeScript client the web app and the Telegram Mini App use (roadmap 4.3, 4.6), generated from the spec
+      # and type-checked, so a spec that cannot produce a working client fails here.
+      - name: TypeScript client for core-api
+        run: |
+          mkdir -p build/clients
+          docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/api/openapi:/specs:ro" -v "$PWD/build/clients:/out" \
+            openapitools/openapi-generator-cli:v7.25.0 generate -g typescript-fetch -i /specs/core-api.yaml \
+            -o /out/core-api --additional-properties=npmName=@escrow/core-api,supportsES6=true,withInterfaces=true
+          cd build/clients/core-api
+          npx --yes -p typescript@5.6.3 tsc --noEmit -p tsconfig.json
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: core-api-typescript-client
+          path: build/clients/core-api/
+          retention-days: 30
 
       - uses: actions/upload-artifact@v7
         with:

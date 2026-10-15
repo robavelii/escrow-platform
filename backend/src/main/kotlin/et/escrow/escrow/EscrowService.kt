@@ -92,7 +92,7 @@ class EscrowService(
                 """
                 SELECT e.id, e.agreement_id, e.state, e.version, a.buyer_id, a.seller_id, a.amount, a.fee_bps, a.fee_payer,
                        a.payout_destination, a.refund_destination, a.buyer_accepted_at, a.seller_accepted_at,
-                       a.delivery_deadline, a.inspection_hours
+                       a.delivery_deadline, a.inspection_hours, a.description
                 FROM escrows e JOIN agreements a ON a.id = e.agreement_id
                 WHERE e.id = :id
                 """.trimIndent(),
@@ -100,6 +100,38 @@ class EscrowService(
             .query { rs, _ -> rs.toView() }
             .optional()
             .orElseThrow { EscrowNotFoundException(escrowId) }
+
+    /** The escrows [actor] is a party to, newest first. */
+    @Transactional(readOnly = true)
+    fun forParty(
+        actor: String,
+        limit: Int = 200,
+    ): List<EscrowView> =
+        jdbc
+            .sql(
+                """
+                SELECT e.id, e.agreement_id, e.state, e.version, a.buyer_id, a.seller_id, a.amount, a.fee_bps, a.fee_payer,
+                       a.payout_destination, a.refund_destination, a.buyer_accepted_at, a.seller_accepted_at,
+                       a.delivery_deadline, a.inspection_hours, a.description
+                FROM escrows e JOIN agreements a ON a.id = e.agreement_id
+                WHERE a.buyer_id = :actor OR a.seller_id = :actor
+                ORDER BY e.id DESC
+                LIMIT :limit
+                """.trimIndent(),
+            ).param("actor", actor)
+            .param("limit", limit)
+            .query { rs, _ -> rs.toView() }
+            .list()
+
+    /** What happened to an escrow, oldest first: each recorded event, who caused it, and the state it left. */
+    @Transactional(readOnly = true)
+    fun history(escrowId: UUID): List<EscrowHistoryEntry> {
+        var state: String? = null
+        return audit.history(ENTITY, escrowId.toString()).map { event ->
+            state = event.afterState?.let { json.readTree(it)["state"]?.asString() } ?: state
+            EscrowHistoryEntry(event.action, state ?: EscrowState.DRAFT.name, event.actor, event.occurredAt)
+        }
+    }
 
     /** Records [party]'s acceptance. When both have accepted, the escrow moves to AWAITING_DEPOSIT. Idempotent. */
     @Transactional
@@ -547,6 +579,9 @@ class EscrowService(
             version = getLong("version"),
             buyerId = getString("buyer_id"),
             sellerId = getString("seller_id"),
+            amount = amount,
+            feePayer = FeePayer.valueOf(getString("fee_payer")),
+            description = getString("description"),
             settlement = Settlement.of(amount, getInt("fee_bps"), FeePayer.valueOf(getString("fee_payer"))),
             payoutDestination = getString("payout_destination"),
             refundDestination = getString("refund_destination"),

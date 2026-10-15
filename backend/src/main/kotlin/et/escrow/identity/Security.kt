@@ -153,13 +153,23 @@ class SecurityConfiguration(
         @Value("\${identity.audience:escrow-api}") audience: String,
     ): JwtDecoder = Tokens.decoder(issuer, audience)
 
-    /** Routes with their own authentication (device requests are signed per request) and health probes. */
+    /** Routes with their own authentication (device requests are signed per request), health probes and API docs. */
     @Bean
     @Order(1)
     fun openRoutes(http: HttpSecurity): SecurityFilterChain =
         http
-            .securityMatcher("/device/**", "/actuator/health", "/actuator/health/**", "/actuator/info", "/error")
-            .authorizeHttpRequests { it.anyRequest().permitAll() }
+            .securityMatcher(
+                "/device/**",
+                "/actuator/health",
+                "/actuator/health/**",
+                "/actuator/info",
+                "/error",
+                // API docs: only served where switched on (local and staging); a 404 everywhere else.
+                "/docs/openapi/**",
+                "/swagger-ui.html",
+                "/swagger-ui/**",
+                "/v3/api-docs/swagger-config",
+            ).authorizeHttpRequests { it.anyRequest().permitAll() }
             .csrf { it.disable() }
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .requestCache { it.disable() }

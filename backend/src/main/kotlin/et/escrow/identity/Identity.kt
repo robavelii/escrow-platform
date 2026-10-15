@@ -92,14 +92,24 @@ class Users(
     }
 }
 
-/**
- * Lets a controller take a [CurrentUser] parameter. Only routes behind a token rule ever see one; anywhere else the
- * parameter fails rather than defaulting to someone.
- */
+/** The person behind the current request, from its verified token. Only routes behind a token rule have one. */
 @Component
-class CurrentUserResolver(
+class CurrentUsers(
     private val users: Users,
     private val tokens: TokenRules,
+) {
+    fun current(): CurrentUser {
+        val authentication =
+            SecurityContextHolder.getContext().authentication as? JwtAuthenticationToken
+                ?: throw IllegalStateException("no verified token on this request")
+        return users.current(authentication.token, tokens)
+    }
+}
+
+/** Lets a controller take a [CurrentUser] parameter, for endpoints not generated from a spec. */
+@Component
+class CurrentUserResolver(
+    private val currentUsers: CurrentUsers,
 ) : HandlerMethodArgumentResolver {
     override fun supportsParameter(parameter: MethodParameter) = parameter.parameterType == CurrentUser::class.java
 
@@ -108,10 +118,5 @@ class CurrentUserResolver(
         mavContainer: ModelAndViewContainer?,
         webRequest: NativeWebRequest,
         binderFactory: WebDataBinderFactory?,
-    ): CurrentUser {
-        val authentication =
-            SecurityContextHolder.getContext().authentication as? JwtAuthenticationToken
-                ?: throw IllegalStateException("no verified token on this request")
-        return users.current(authentication.token, tokens)
-    }
+    ): CurrentUser = currentUsers.current()
 }

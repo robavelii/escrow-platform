@@ -24,3 +24,15 @@ management:
     health:
       probes:
         enabled: true
+
+# API docs (IMPLEMENTATION_PLAN §4.4): Swagger UI over the hand-written specs in api/openapi, never a code scan, and
+# only on the local and staging profiles. Production serves neither.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
+
+api:
+  docs:
+    enabled: false

@@ -1,0 +1,725 @@
+openapi: 3.1.0
+info:
+  title: Escrow device API
+  version: 1.0.0
+  summary: The API the Telebirr USSD Manager (the payment phone) talks to.
+  description: |
+    The source of truth for the device routes (IMPLEMENTATION_PLAN §4.4, DEVICE_API.md). The backend's controller
+    implements an interface generated from this file.
+
+    - **Signed requests.** Every request except the two enrolment calls is signed with the device key: `X-Device-Id`,
+      `X-Device-Timestamp`, `X-Device-Nonce` and `X-Device-Signature` over the canonical request (DEVICE_API.md,
+      "Signed requests"). A refused signature is `401 request-signature`.
+    - **Tickets.** Commands and the menu script also need a current integrity ticket, `Authorization: Ticket <token>`,
+      from enrolment or attestation.
+    - **No Idempotency-Key.** Devices make requests safe to repeat themselves: SMS dedupe keys, single-use command ids.
+    - **Errors.** RFC 9457 `application/problem+json`. Every request may also get `413 request-too-large` or
+      `429 rate-limited`.
+  contact:
+    name: Escrow platform team
+  license:
+    name: Proprietary
+    identifier: LicenseRef-Proprietary
+servers:
+  - url: http://localhost:8080
+    description: Local development
+security:
+  - deviceSignature: []
+tags:
+  - name: enrolment
+    description: Enrolling a phone and proving its integrity.
+  - name: commands
+    description: Payout commands for the phone.
+  - name: events
+    description: What the phone saw.
+paths:
+  /device/v1/enrolment/challenge:
+    post:
+      operationId: enrolmentChallenge
+      tags: [enrolment]
+      summary: A nonce to attest with at enrolment
+      security: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Challenge'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /device/v1/enrolment:
+    post:
+      operationId: enrol
+      tags: [enrolment]
+      summary: Enrols a phone with a key attestation and a one-time enrolment code
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrolmentRequest'
+            example:
+              challengeId: 0199e5c4-1111-7a2b-8c3d-4e5f6a7b8c9d
+              chain: [MIIC-leaf-certificate-base64url, MIIC-intermediate-base64url, MIIF-root-base64url]
+              label: Payout phone
+              enrolmentCode: K7QX-2M9P
+      responses:
+        '201':
+          description: Enrolled. The ticket allows commands until it expires.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Enrolment'
+              example:
+                deviceId: 0199e5c4-2222-7b3c-9d4e-5f6a7b8c9d0e
+                ticket: 4vJ6m0hQh9cJx2kq8W8yqk3gJb1n3Qd0
+                ticketExpiresAt: '2026-10-15T12:15:00Z'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/SignatureRefused'
+        '403':
+          $ref: '#/components/responses/AttestationRefused'
+        '409':
+          $ref: '#/components/responses/ChallengeConflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /device/v1/attestation/challenge:
+    post:
+      operationId: attestationChallenge
+      tags: [enrolment]
+      summary: A nonce to re-attest with, for a new ticket
+      responses:
+        '200':
+          $ref: '#/components/responses/Challenge'
+        '401':
+          $ref: '#/components/responses/SignatureRefused'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /device/v1/attestation:
+    post:
+      operationId: attest
+      tags: [enrolment]
+      summary: Proves the phone's integrity again, for a new ticket
+      description: A failed attestation quarantines the phone.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AttestationRequest'
+            example:
+              challengeId: 0199e5c4-3333-7c4d-8e5f-6a7b8c9d0e1f
+              chain: [MIIC-leaf-certificate-base64url, MIIC-intermediate-base64url, MIIF-root-base64url]
+              nonceSignature: MEUCIQDexampleSignatureBase64url
+      responses:
+        '200':
+          description: Attested.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ticket'
+              example:
+                ticket: 9pL2d7sXw1Rk4mN8bQ3vZ6tY0cH5fJ2g
+                ticketExpiresAt: '2026-10-15T12:30:00Z'
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/SignatureRefused'
+        '403':
+          $ref: '#/components/responses/AttestationRefused'
+        '409':
+          $ref: '#/components/responses/ChallengeConflict'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '423':
+          $ref: '#/components/responses/Quarantined'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /device/v1/commands/next:
+    get:
+      operationId: nextCommand
+      tags: [commands]
+      summary: Long poll for the next signed command
+      description: Waits up to `devices.commands.poll-wait` (30 s) for a command.
+      security:
+        - deviceSignature: []
+          deviceTicket: []
+      responses:
+        '200':
+          description: A command, signed by the backend's command key.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommandEnvelope'
+              example:
+                command: eyJpZCI6IjAxOTllNWM0LTQ0NDQtN2Q1ZSJ9
+                signature: MEYCIQCexampleCommandSignature
+        '204':
+          description: No command within the wait.
+        '401':
+          $ref: '#/components/responses/SignatureOrTicketRefused'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /device/v1/commands/{id}/ack:
+    post:
+      operationId: ackCommand
+      tags: [commands]
+      summary: Reports progress on a command
+      description: The app dials only after `STARTED` is accepted.
+      security:
+        - deviceSignature: []
+          deviceTicket: []
+      parameters:
+        - $ref: '#/components/parameters/CommandId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommandAckRequest'
+            example:
+              state: STARTED
+      responses:
+        '204':
+          description: Accepted.
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/SignatureOrTicketRefused'
+        '404':
+          $ref: '#/components/responses/UnknownCommand'
+        '409':
+          $ref: '#/components/responses/CommandState'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /device/v1/commands/{id}/result:
+    post:
+      operationId: commandResult
+      tags: [commands]
+      summary: Reports how a command ended
+      description: Needs no ticket, so a result still arrives from a phone whose ticket lapsed or that was quarantined since.
+      parameters:
+        - $ref: '#/components/parameters/CommandId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CommandResultRequest'
+            example:
+              status: SUCCEEDED
+              evidence:
+                transactionId: DE12ABC345
+                serviceFee: '3.48'
+                vat: '0.52'
+      responses:
+        '204':
+          description: Accepted (also for a repeat of the same result).
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/SignatureRefused'
+        '404':
+          $ref: '#/components/responses/UnknownCommand'
+        '409':
+          $ref: '#/components/responses/CommandState'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /device/v1/menu-script:
+    get:
+      operationId: menuScript
+      tags: [commands]
+      summary: The current `*127#` menu script, signed by the command key
+      security:
+        - deviceSignature: []
+          deviceTicket: []
+      responses:
+        '200':
+          description: The script and its signature, both base64url.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MenuScript'
+              example:
+                script: eyJ2ZXJzaW9uIjozfQ
+                signature: MEUCIBexampleScriptSignature
+        '401':
+          $ref: '#/components/responses/SignatureOrTicketRefused'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          description: No signed menu script is available.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: urn:escrow:problem:menu-script-unavailable
+                title: menu script unavailable
+                status: 503
+                detail: No signed menu script is available.
+  /device/v1/events/integrity-failed:
+    post:
+      operationId: integrityFailed
+      tags: [events]
+      summary: The phone found its own integrity broken
+      description: The backend quarantines the phone.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IntegrityFailedRequest'
+            example:
+              reason: bootloader unlocked
+      responses:
+        '204':
+          description: Quarantined.
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/SignatureRefused'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /device/v1/events/sms:
+    post:
+      operationId: smsEvent
+      tags: [events]
+      summary: A Telebirr SMS the phone received
+      description: |
+        Stored once per transaction. The backend re-parses `body` itself and never uses the phone's parse. An SMS is a
+        hint, never evidence: a deposit also needs a balance delta.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SmsEventRequest'
+            example:
+              dedupeKey: DE12ABC345
+              sender: '127'
+              receivedAt: '2026-10-15T09:19:40Z'
+              body: You have received ETB 2,206.02 from Test Buyer(2519****9571) on 15/10/2026 12:19:25. Your transaction number is DE12ABC345.
+              timeSuspect: false
+              source: BROADCAST
+      responses:
+        '202':
+          description: Received.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SmsReceipt'
+              example:
+                status: ACCEPTED
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/SignatureRefused'
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '423':
+          $ref: '#/components/responses/Quarantined'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /device/v1/events/balance:
+    post:
+      operationId: balanceEvent
+      tags: [events]
+      summary: A wallet balance the phone read
+      description: Reconciled against the ledger at once. Deposits are confirmed only by `USSD` readings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BalanceEventRequest'
+            example:
+              balance: '104624.92'
+              observedAt: '2026-10-15T09:20:02Z'
+              source: USSD
+      responses:
+        '200':
+          description: Reconciled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BalanceReceipt'
+              example:
+                status: MATCHED
+        '400':
+          $ref: '#/components/responses/Malformed'
+        '401':
+          $ref: '#/components/responses/SignatureRefused'
+        '409':
+          description: No wallet is configured.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: urn:escrow:problem:no-wallet
+                title: no wallet
+                status: 409
+                detail: No wallet is configured.
+        '413':
+          $ref: '#/components/responses/TooLarge'
+        '422':
+          description: The reading is too old or dated in the future.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: urn:escrow:problem:observation-refused
+                title: observation refused
+                status: 422
+                detail: the balance is dated in the future
+        '423':
+          $ref: '#/components/responses/Quarantined'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+components:
+  securitySchemes:
+    deviceSignature:
+      type: apiKey
+      in: header
+      name: X-Device-Signature
+      description: |
+        ECDSA (P-256, SHA-256) signature by the device key over the canonical request, base64url. Sent with
+        `X-Device-Id`, `X-Device-Timestamp` (ms since the epoch) and `X-Device-Nonce` (single use). See DEVICE_API.md.
+    deviceTicket:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: '`Ticket <token>`: a current integrity ticket from enrolment or attestation.'
+  parameters:
+    CommandId:
+      name: id
+      in: path
+      required: true
+      description: The command id from the signed command. Anything that is not one of this phone's commands is a 404.
+      schema:
+        type: string
+      example: 0199e5c4-4444-7d5e-9f6a-7b8c9d0e1f2a
+  schemas:
+    Challenge:
+      type: object
+      required: [challengeId, nonce, expiresAt]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        nonce:
+          type: string
+          description: base64url, to bind into the key attestation.
+        expiresAt:
+          type: string
+          format: date-time
+    EnrolmentRequest:
+      type: object
+      required: [challengeId, chain, label, enrolmentCode]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        chain:
+          type: array
+          description: The key attestation certificate chain, leaf first, each base64url DER.
+          items:
+            type: string
+        label:
+          type: string
+        enrolmentCode:
+          type: string
+          description: The one-time code an operator issued for this enrolment.
+    Enrolment:
+      type: object
+      required: [deviceId, ticket, ticketExpiresAt]
+      properties:
+        deviceId:
+          type: string
+          format: uuid
+        ticket:
+          type: string
+        ticketExpiresAt:
+          type: string
+          format: date-time
+    AttestationRequest:
+      type: object
+      required: [challengeId, chain, nonceSignature]
+      properties:
+        challengeId:
+          type: string
+          format: uuid
+        chain:
+          type: array
+          items:
+            type: string
+        nonceSignature:
+          type: string
+          description: The device key's signature over the nonce, base64url.
+    Ticket:
+      type: object
+      required: [ticket, ticketExpiresAt]
+      properties:
+        ticket:
+          type: string
+        ticketExpiresAt:
+          type: string
+          format: date-time
+    CommandEnvelope:
+      type: object
+      required: [command, signature]
+      properties:
+        command:
+          type: string
+          description: The command JSON, base64url. Verify the signature over these exact bytes before parsing.
+        signature:
+          type: string
+          description: The command key's ECDSA signature over `command`, base64url.
+    CommandAckRequest:
+      type: object
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [VERIFIED, STARTED, USSD_DONE]
+    CommandResultRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [SUCCEEDED, FAILED, UNKNOWN, REJECTED]
+        reason:
+          type: string
+          description: Kept up to 500 characters.
+        evidence:
+          type: object
+          description: >-
+            Only `transcript`, `menuScript`, `transactionId`, `serviceFee`, `vat`, `smsDedupeKey` and `recipientName` are
+            kept, each up to 8,000 characters. Never a PIN.
+          additionalProperties:
+            type: string
+    MenuScript:
+      type: object
+      required: [script, signature]
+      properties:
+        script:
+          type: string
+        signature:
+          type: string
+    IntegrityFailedRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+    SmsEventRequest:
+      type: object
+      required: [dedupeKey, sender, receivedAt, body]
+      properties:
+        dedupeKey:
+          type: string
+          description: The Telebirr transaction id, or `sha256:<hex of the body>` when the SMS has none.
+        sender:
+          type: string
+        receivedAt:
+          type: string
+          format: date-time
+        body:
+          type: string
+          description: The SMS exactly as received.
+        timeSuspect:
+          type: boolean
+          default: false
+        source:
+          type: string
+          default: BROADCAST
+          description: '`BROADCAST` or `RESCAN`.'
+        parsed:
+          type: object
+          description: The phone's own parse. Accepted for its logs, never used by the backend.
+          additionalProperties: true
+    SmsReceipt:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ACCEPTED, DUPLICATE, CONFLICT, IGNORED]
+    BalanceEventRequest:
+      type: object
+      required: [balance, observedAt, source]
+      properties:
+        balance:
+          type: string
+          pattern: '^\d{1,16}(\.\d{1,2})?$'
+          description: ETB, a decimal string.
+        observedAt:
+          type: string
+          format: date-time
+        source:
+          type: string
+          enum: [USSD, SMS]
+    BalanceReceipt:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [MATCHED, SHORTFALL, SURPLUS, STALE]
+    Problem:
+      type: object
+      description: An RFC 9457 problem.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+          format: int32
+        detail:
+          type: string
+        failure:
+          type: string
+          description: For `attestation-failed`, what failed.
+  responses:
+    Challenge:
+      description: A fresh challenge.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Challenge'
+          example:
+            challengeId: 0199e5c4-1111-7a2b-8c3d-4e5f6a7b8c9d
+            nonce: q3S0kz8rP1yD2fH5jL7nB9vC4xA6mE0w
+            expiresAt: '2026-10-15T09:25:00Z'
+    Malformed:
+      description: The request body is not what this operation takes.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:malformed
+            title: malformed
+            status: 400
+            detail: The chain is not base64url.
+    SignatureRefused:
+      description: The request signature was refused.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:request-signature
+            title: request signature
+            status: 401
+            detail: The request signature was refused.
+    SignatureOrTicketRefused:
+      description: The request signature was refused (`request-signature`), or no current ticket (`ticket-required`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:ticket-required
+            title: ticket required
+            status: 401
+            detail: A current integrity ticket is required.
+    AttestationRefused:
+      description: The attestation failed (`attestation-failed`, with `failure`), or the enrolment code is not valid (`enrolment-code`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:attestation-failed
+            title: attestation failed
+            status: 403
+            detail: The attestation failed.
+            failure: BOOTLOADER_UNLOCKED
+    ChallengeConflict:
+      description: The challenge is used, expired or unknown (`challenge`), or the key is already enrolled (`already-enrolled`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:challenge
+            title: challenge
+            status: 409
+            detail: The challenge is used, expired or unknown.
+    Quarantined:
+      description: The phone is quarantined.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:device-quarantined
+            title: device quarantined
+            status: 423
+            detail: The device is quarantined.
+    UnknownCommand:
+      description: No such command for this phone.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:unknown-command
+            title: unknown command
+            status: 404
+            detail: No such command for this device.
+    CommandState:
+      description: The command cannot take this step now (expired, already finished, a different result already reported).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:command-state
+            title: command state
+            status: 409
+            detail: a different result was already reported
+    TooLarge:
+      description: The request body is too large.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:request-too-large
+            title: request too large
+            status: 413
+            detail: The request body is too large.
+    RateLimited:
+      description: Too many requests from this phone (or, for enrolment, from anyone).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:rate-limited
+            title: rate limited
+            status: 429
+            detail: Too many requests from this device.

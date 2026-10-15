@@ -1,11 +1,29 @@
 package et.escrow.api
 
+import et.escrow.api.contract.device.CommandsApi
+import et.escrow.api.contract.device.EnrolmentApi
+import et.escrow.api.contract.device.EventsApi
+import et.escrow.api.contract.device.model.AttestationRequest
+import et.escrow.api.contract.device.model.BalanceEventRequest
+import et.escrow.api.contract.device.model.BalanceReceipt
+import et.escrow.api.contract.device.model.Challenge
+import et.escrow.api.contract.device.model.CommandAckRequest
+import et.escrow.api.contract.device.model.CommandEnvelope
+import et.escrow.api.contract.device.model.CommandResultRequest
+import et.escrow.api.contract.device.model.Enrolment
+import et.escrow.api.contract.device.model.EnrolmentRequest
+import et.escrow.api.contract.device.model.IntegrityFailedRequest
+import et.escrow.api.contract.device.model.MenuScript
+import et.escrow.api.contract.device.model.SmsEventRequest
+import et.escrow.api.contract.device.model.SmsReceipt
+import et.escrow.api.contract.device.model.Ticket
 import et.escrow.devices.AttestationOutcome
 import et.escrow.devices.CommandAck
 import et.escrow.devices.CommandReply
 import et.escrow.devices.CommandResultStatus
 import et.escrow.devices.Device
 import et.escrow.devices.DeviceAuthentication
+import et.escrow.devices.DeviceChallenge
 import et.escrow.devices.DeviceGateway
 import et.escrow.devices.DeviceRequests
 import et.escrow.devices.DeviceStatus
@@ -30,15 +48,8 @@ import jakarta.servlet.http.HttpServletResponse
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.http.HttpStatus
-import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.stereotype.Component
-import org.springframework.web.bind.annotation.ExceptionHandler
-import org.springframework.web.bind.annotation.GetMapping
-import org.springframework.web.bind.annotation.PathVariable
-import org.springframework.web.bind.annotation.PostMapping
-import org.springframework.web.bind.annotation.RequestBody
-import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.filter.OncePerRequestFilter
 import org.springframework.web.util.UrlPathHelper
@@ -132,165 +143,106 @@ class DeviceAuthFilter(
     }
 }
 
-data class EnrolmentRequest(
-    val challengeId: UUID,
-    val chain: List<String>,
-    val label: String,
-    val enrolmentCode: String,
-)
-
-data class AttestationRequest(
-    val challengeId: UUID,
-    val chain: List<String>,
-    val nonceSignature: String,
-)
-
-data class IntegrityFailedRequest(
-    val reason: String,
-)
-
-data class SmsEventRequest(
-    val dedupeKey: String,
-    val sender: String,
-    val receivedAt: Instant,
-    val body: String,
-    val timeSuspect: Boolean = false,
-    val source: String = "BROADCAST",
-)
-
-data class BalanceEventRequest(
-    val balance: String,
-    val observedAt: Instant,
-    val source: String,
-)
-
-data class CommandAckRequest(
-    val state: String,
-)
-
-data class CommandResultRequest(
-    val status: String,
-    val reason: String? = null,
-    val evidence: Map<String, Any?> = emptyMap(),
-)
-
-/** The device API (DEVICE_API.md): enrolment, attestation, commands, menu scripts and events. */
+/**
+ * The device API (DEVICE_API.md): enrolment, attestation, commands, menu scripts and events. Implements the interfaces
+ * generated from `api/openapi/device-api.yaml`, so the routes and payloads cannot drift from the contract. Refusals are
+ * thrown as [ApiProblem]s.
+ */
 @RestController
-@RequestMapping("/device/v1")
 class DeviceApiController(
+    // The current request, through Spring's request-scoped proxy: the device the signature filter authenticated.
+    private val request: HttpServletRequest,
     private val devices: Devices,
     private val events: TelebirrDeviceEvents,
     private val reconciliation: WalletReconciliation,
     private val gateway: DeviceGateway,
     private val menuScripts: MenuScripts,
     @param:Value("\${devices.commands.poll-wait:PT30S}") private val pollWait: Duration,
-) {
-    @PostMapping("/enrolment/challenge")
-    fun enrolmentChallenge(): ResponseEntity<Any> = challenge(devices.enrolmentChallenge())
+) : EnrolmentApi,
+    CommandsApi,
+    EventsApi {
+    override fun enrolmentChallenge(): ResponseEntity<Challenge> = ResponseEntity.ok(challenge(devices.enrolmentChallenge()))
 
-    @PostMapping("/enrolment")
-    fun enrol(
-        @RequestBody body: EnrolmentRequest,
-    ): ResponseEntity<Any> {
-        val chain = decodeChain(body.chain) ?: return problem(HttpStatus.BAD_REQUEST, "malformed", "The chain is not base64url.")
-        return when (val outcome = devices.enrol(body.challengeId, chain, body.label, body.enrolmentCode)) {
+    override fun enrol(enrolmentRequest: EnrolmentRequest): ResponseEntity<Enrolment> {
+        val chain = decodeChain(enrolmentRequest.chain) ?: throw malformed("The chain is not base64url.")
+        return when (
+            val outcome =
+                devices.enrol(enrolmentRequest.challengeId, chain, enrolmentRequest.label, enrolmentRequest.enrolmentCode)
+        ) {
             is AttestationOutcome.Passed ->
-                ResponseEntity.status(HttpStatus.CREATED).body(
-                    mapOf("deviceId" to outcome.deviceId, "ticket" to outcome.ticket.token, "ticketExpiresAt" to outcome.ticket.expiresAt),
-                )
-            else -> refusal(outcome)
+                ResponseEntity
+                    .status(HttpStatus.CREATED)
+                    .body(Enrolment(outcome.deviceId, outcome.ticket.token, outcome.ticket.expiresAt))
+            else -> throw refusal(outcome)
         }
     }
 
-    @PostMapping("/attestation/challenge")
-    fun attestationChallenge(request: HttpServletRequest): ResponseEntity<Any> = challenge(devices.attestationChallenge(device(request).id))
+    override fun attestationChallenge(): ResponseEntity<Challenge> = ResponseEntity.ok(challenge(devices.attestationChallenge(device().id)))
 
-    @PostMapping("/attestation")
-    fun attest(
-        request: HttpServletRequest,
-        @RequestBody body: AttestationRequest,
-    ): ResponseEntity<Any> {
-        val chain = decodeChain(body.chain) ?: return problem(HttpStatus.BAD_REQUEST, "malformed", "The chain is not base64url.")
-        val signature =
-            decode(body.nonceSignature) ?: return problem(HttpStatus.BAD_REQUEST, "malformed", "The signature is not base64url.")
-        return when (val outcome = devices.attest(device(request).id, body.challengeId, chain, signature)) {
-            is AttestationOutcome.Passed ->
-                ResponseEntity.ok(
-                    mapOf(
-                        "ticket" to outcome.ticket.token,
-                        "ticketExpiresAt" to outcome.ticket.expiresAt,
-                    ),
-                )
-            else -> refusal(outcome)
+    override fun attest(attestationRequest: AttestationRequest): ResponseEntity<Ticket> {
+        val chain = decodeChain(attestationRequest.chain) ?: throw malformed("The chain is not base64url.")
+        val signature = decode(attestationRequest.nonceSignature) ?: throw malformed("The signature is not base64url.")
+        return when (val outcome = devices.attest(device().id, attestationRequest.challengeId, chain, signature)) {
+            is AttestationOutcome.Passed -> ResponseEntity.ok(Ticket(outcome.ticket.token, outcome.ticket.expiresAt))
+            else -> throw refusal(outcome)
         }
     }
 
     /** The long poll for the next command: 200 with its signed envelope, or 204 after [pollWait]. Needs a ticket. */
-    @GetMapping("/commands/next")
-    fun nextCommand(request: HttpServletRequest): ResponseEntity<Any> {
-        val device = ticketed(request) ?: return ticketRequired()
+    override fun nextCommand(): ResponseEntity<CommandEnvelope> {
+        val device = ticketed()
         val command = gateway.next(device.id, pollWait) ?: return ResponseEntity.noContent().build()
-        return ResponseEntity.ok(mapOf("command" to encode(command.command), "signature" to encode(command.signature)))
+        return ResponseEntity.ok(CommandEnvelope(encode(command.command), encode(command.signature)))
     }
 
     /**
      * The device's progress on a command. Needs a ticket: the app dials only after STARTED is accepted, so no payout
      * starts on a device whose integrity is not currently vouched for.
      */
-    @PostMapping("/commands/{id}/ack")
-    fun ackCommand(
-        request: HttpServletRequest,
-        @PathVariable id: String,
-        @RequestBody body: CommandAckRequest,
-    ): ResponseEntity<Any> {
-        val device = ticketed(request) ?: return ticketRequired()
-        val commandId = uuid(id) ?: return unknownCommand()
-        val ack =
-            runCatching { CommandAck.valueOf(body.state) }.getOrNull()
-                ?: return problem(HttpStatus.BAD_REQUEST, "malformed", "The state is VERIFIED, STARTED or USSD_DONE.")
-        return reply(gateway.ack(device.id, commandId, ack))
+    override fun ackCommand(
+        id: String,
+        commandAckRequest: CommandAckRequest,
+    ): ResponseEntity<Unit> {
+        val device = ticketed()
+        val commandId = uuid(id) ?: throw unknownCommand()
+        return reply(gateway.ack(device.id, commandId, CommandAck.valueOf(commandAckRequest.state.name)))
     }
 
     /**
      * How a command ended. Signed, no ticket needed: a result must reach us even from a device whose ticket lapsed or
      * that was quarantined since. What it is worth is decided by [DeviceGateway], not here.
      */
-    @PostMapping("/commands/{id}/result")
-    fun commandResult(
-        request: HttpServletRequest,
-        @PathVariable id: String,
-        @RequestBody body: CommandResultRequest,
-    ): ResponseEntity<Any> {
-        val device = device(request)
-        val commandId = uuid(id) ?: return unknownCommand()
-        val status =
-            runCatching { CommandResultStatus.valueOf(body.status) }.getOrNull()
-                ?: return problem(HttpStatus.BAD_REQUEST, "malformed", "The status is SUCCEEDED, FAILED, UNKNOWN or REJECTED.")
+    override fun commandResult(
+        id: String,
+        commandResultRequest: CommandResultRequest,
+    ): ResponseEntity<Unit> {
+        val device = device()
+        val commandId = uuid(id) ?: throw unknownCommand()
         val evidence =
-            body.evidence
+            commandResultRequest.evidence
+                .orEmpty()
                 .filterKeys { it in EVIDENCE }
-                .mapNotNull { (key, value) -> (value as? String)?.let { key to it.take(MAX_EVIDENCE) } }
-                .toMap()
-        return reply(gateway.report(device.id, commandId, status, body.reason?.take(MAX_REASON), evidence))
+                .mapValues { (_, value) -> value.take(MAX_EVIDENCE) }
+        val status = CommandResultStatus.valueOf(commandResultRequest.status.name)
+        return reply(gateway.report(device.id, commandId, status, commandResultRequest.reason?.take(MAX_REASON), evidence))
     }
 
     /** The current menu script, signed by the command key. Needs a ticket. */
-    @GetMapping("/menu-script")
-    fun menuScript(request: HttpServletRequest): ResponseEntity<Any> {
-        ticketed(request) ?: return ticketRequired()
+    override fun menuScript(): ResponseEntity<MenuScript> {
+        ticketed()
         val script =
             menuScripts.current
-                ?: return problem(HttpStatus.SERVICE_UNAVAILABLE, "menu-script-unavailable", "No signed menu script is available.")
-        return ResponseEntity.ok(mapOf("script" to encode(script.bytes), "signature" to encode(script.signature)))
+                ?: throw ApiProblem(HttpStatus.SERVICE_UNAVAILABLE, "menu-script-unavailable", "No signed menu script is available.")
+        return ResponseEntity.ok(MenuScript(encode(script.bytes), encode(script.signature)))
     }
 
-    @PostMapping("/events/integrity-failed")
-    fun integrityFailed(
-        request: HttpServletRequest,
-        @RequestBody body: IntegrityFailedRequest,
-    ): ResponseEntity<Any> {
-        val device = device(request)
-        devices.quarantine(device.id, "the device reported an integrity failure: ${body.reason.take(MAX_REASON)}", "device:${device.id}")
+    override fun integrityFailed(integrityFailedRequest: IntegrityFailedRequest): ResponseEntity<Unit> {
+        val device = device()
+        devices.quarantine(
+            device.id,
+            "the device reported an integrity failure: ${integrityFailedRequest.reason.take(MAX_REASON)}",
+            "device:${device.id}",
+        )
         return ResponseEntity.noContent().build()
     }
 
@@ -299,43 +251,48 @@ class DeviceApiController(
      * the body itself and never uses the device's parse. Its wallet balance is also a balance reading for
      * reconciliation, unless the SMS is dated implausibly.
      */
-    @PostMapping("/events/sms")
-    fun sms(
-        request: HttpServletRequest,
-        @RequestBody body: SmsEventRequest,
-    ): ResponseEntity<Any> {
-        val device = activeDevice(request) ?: return quarantined()
+    override fun smsEvent(smsEventRequest: SmsEventRequest): ResponseEntity<SmsReceipt> {
+        val device = activeDevice()
         val receipt =
             events.receiveSms(
-                DeviceSmsReport(device.id, body.dedupeKey, body.sender, body.receivedAt, body.body, body.timeSuspect, body.source),
+                DeviceSmsReport(
+                    device.id,
+                    smsEventRequest.dedupeKey,
+                    smsEventRequest.sender,
+                    smsEventRequest.receivedAt,
+                    smsEventRequest.body,
+                    smsEventRequest.timeSuspect ?: false,
+                    smsEventRequest.source ?: "BROADCAST",
+                ),
             )
         // A new debit SMS may be the evidence a payout waits for: settle it before reading the balance it states.
         if (receipt.kind == TelebirrSmsKind.DEBIT && receipt.status == InboxStatus.ACCEPTED.name) gateway.debitReceived(device.id)
         receipt.walletBalance?.let { (balance, at) -> observe(device, balance, at, BalanceSource.DEVICE_SMS) }
-        return ResponseEntity.accepted().body(mapOf("status" to receipt.status))
+        return ResponseEntity.accepted().body(SmsReceipt(SmsReceipt.Status.valueOf(receipt.status)))
     }
 
     /** A wallet balance the device read (a `*127#` balance check, or the balance line of an SMS). */
-    @PostMapping("/events/balance")
-    fun balance(
-        request: HttpServletRequest,
-        @RequestBody body: BalanceEventRequest,
-    ): ResponseEntity<Any> {
-        val device = activeDevice(request) ?: return quarantined()
-        val balance =
-            runCatching { Money.parse(body.balance) }.getOrNull() ?: return problem(HttpStatus.BAD_REQUEST, "malformed", "Bad balance.")
+    override fun balanceEvent(balanceEventRequest: BalanceEventRequest): ResponseEntity<BalanceReceipt> {
+        val device = activeDevice()
+        val balance = runCatching { Money.parse(balanceEventRequest.balance) }.getOrNull() ?: throw malformed("Bad balance.")
         val source =
-            when (body.source) {
-                "USSD" -> BalanceSource.DEVICE_USSD
-                "SMS" -> BalanceSource.DEVICE_SMS
-                else -> return problem(HttpStatus.BAD_REQUEST, "malformed", "The source is USSD or SMS.")
+            when (balanceEventRequest.source) {
+                BalanceEventRequest.Source.USSD -> BalanceSource.DEVICE_USSD
+                BalanceEventRequest.Source.SMS -> BalanceSource.DEVICE_SMS
             }
-        if (reconciliation.wallets.isEmpty()) return problem(HttpStatus.CONFLICT, "no-wallet", "No wallet is configured.")
+        if (reconciliation.wallets.isEmpty()) throw ApiProblem(HttpStatus.CONFLICT, "no-wallet", "No wallet is configured.")
         return try {
-            val result = reconciliation.record(reconciliation.wallets.single(), balance, body.observedAt, source, "device:${device.id}")
-            ResponseEntity.ok(mapOf("status" to result.status.name))
+            val result =
+                reconciliation.record(
+                    reconciliation.wallets.single(),
+                    balance,
+                    balanceEventRequest.observedAt,
+                    source,
+                    "device:${device.id}",
+                )
+            ResponseEntity.ok(BalanceReceipt(BalanceReceipt.Status.valueOf(result.status.name)))
         } catch (e: InvalidObservationException) {
-            problem(HttpStatus.UNPROCESSABLE_CONTENT, "observation-refused", e.message ?: "refused")
+            throw ApiProblem(HttpStatus.UNPROCESSABLE_CONTENT, "observation-refused", e.message ?: "refused")
         }
     }
 
@@ -355,82 +312,60 @@ class DeviceApiController(
     }
 
     /** The authenticated device. A request that somehow reached here without one is refused, never served. */
-    private fun device(request: HttpServletRequest) =
-        request.getAttribute(DeviceAuthFilter.DEVICE) as? Device ?: throw UnauthenticatedDevice()
-
-    private class UnauthenticatedDevice : RuntimeException()
-
-    @ExceptionHandler(UnauthenticatedDevice::class)
-    fun unauthenticated(): ResponseEntity<Any> = problem(HttpStatus.UNAUTHORIZED, "request-signature", "The request signature was refused.")
+    private fun device() = request.getAttribute(DeviceAuthFilter.DEVICE) as? Device ?: throw signatureRefused()
 
     /** The authenticated device, if the request also carries one of its current integrity tickets. */
-    private fun ticketed(request: HttpServletRequest): Device? {
-        val device = device(request)
+    private fun ticketed(): Device {
+        val device = device()
         val token =
             request
                 .getHeader("Authorization")
                 ?.takeIf { it.startsWith(TICKET) }
                 ?.removePrefix(TICKET)
-                ?.trim() ?: return null
-        return device.takeIf { token.isNotEmpty() && devices.validTicket(it.id, token) }
+                ?.trim()
+        if (token.isNullOrEmpty() || !devices.validTicket(device.id, token)) {
+            throw ApiProblem(HttpStatus.UNAUTHORIZED, "ticket-required", "A current integrity ticket is required.")
+        }
+        return device
     }
 
-    private fun ticketRequired() = problem(HttpStatus.UNAUTHORIZED, "ticket-required", "A current integrity ticket is required.")
+    /** Events from a quarantined device are refused: it may be compromised. */
+    private fun activeDevice() = device().takeIf { it.status == DeviceStatus.ACTIVE } ?: throw quarantined()
 
-    private fun unknownCommand() = problem(HttpStatus.NOT_FOUND, "unknown-command", "No such command for this device.")
-
-    private fun reply(reply: CommandReply): ResponseEntity<Any> =
+    private fun reply(reply: CommandReply): ResponseEntity<Unit> =
         when (reply) {
             CommandReply.Accepted -> ResponseEntity.noContent().build()
-            CommandReply.NotFound -> unknownCommand()
-            is CommandReply.Refused -> problem(HttpStatus.CONFLICT, "command-state", reply.reason)
+            CommandReply.NotFound -> throw unknownCommand()
+            is CommandReply.Refused -> throw ApiProblem(HttpStatus.CONFLICT, "command-state", reply.reason)
         }
 
     private fun uuid(text: String) = runCatching { UUID.fromString(text) }.getOrNull()
 
-    /** Events from a quarantined device are refused: it may be compromised. */
-    private fun activeDevice(request: HttpServletRequest) = device(request).takeIf { it.status == DeviceStatus.ACTIVE }
+    private fun malformed(detail: String) = ApiProblem(HttpStatus.BAD_REQUEST, "malformed", detail)
 
-    private fun quarantined() = problem(HttpStatus.LOCKED, "device-quarantined", "The device is quarantined.")
+    private fun signatureRefused() = ApiProblem(HttpStatus.UNAUTHORIZED, "request-signature", "The request signature was refused.")
 
-    private fun challenge(challenge: et.escrow.devices.DeviceChallenge): ResponseEntity<Any> =
-        ResponseEntity.ok(mapOf("challengeId" to challenge.id, "nonce" to encode(challenge.nonce), "expiresAt" to challenge.expiresAt))
+    private fun unknownCommand() = ApiProblem(HttpStatus.NOT_FOUND, "unknown-command", "No such command for this device.")
 
-    private fun refusal(outcome: AttestationOutcome): ResponseEntity<Any> =
+    private fun quarantined() = ApiProblem(HttpStatus.LOCKED, "device-quarantined", "The device is quarantined.")
+
+    private fun challenge(challenge: DeviceChallenge) = Challenge(challenge.id, encode(challenge.nonce), challenge.expiresAt)
+
+    private fun refusal(outcome: AttestationOutcome): ApiProblem =
         when (outcome) {
             is AttestationOutcome.Failed ->
-                problem(HttpStatus.FORBIDDEN, "attestation-failed", "The attestation failed.", mapOf("failure" to outcome.failure.name))
+                ApiProblem(HttpStatus.FORBIDDEN, "attestation-failed", "The attestation failed.", mapOf("failure" to outcome.failure.name))
             is AttestationOutcome.StillQuarantined -> quarantined()
             is AttestationOutcome.Refused ->
                 when (outcome.failure) {
-                    RequestFailure.SIGNATURE_INVALID, RequestFailure.DEVICE_UNKNOWN ->
-                        problem(HttpStatus.UNAUTHORIZED, "request-signature", "The request signature was refused.")
+                    RequestFailure.SIGNATURE_INVALID, RequestFailure.DEVICE_UNKNOWN -> signatureRefused()
                     RequestFailure.ENROLMENT_CODE_INVALID ->
-                        problem(HttpStatus.FORBIDDEN, "enrolment-code", "The enrolment code is unknown, expired or already used.")
-                    RequestFailure.ALREADY_ENROLLED -> problem(HttpStatus.CONFLICT, "already-enrolled", "This key is already enrolled.")
-                    else -> problem(HttpStatus.CONFLICT, "challenge", "The challenge is used, expired or unknown.")
+                        ApiProblem(HttpStatus.FORBIDDEN, "enrolment-code", "The enrolment code is unknown, expired or already used.")
+                    RequestFailure.ALREADY_ENROLLED -> ApiProblem(HttpStatus.CONFLICT, "already-enrolled", "This key is already enrolled.")
+                    else -> ApiProblem(HttpStatus.CONFLICT, "challenge", "The challenge is used, expired or unknown.")
                 }
             is AttestationOutcome.Passed -> error("not a refusal")
         }
-
-    private fun problem(
-        status: HttpStatus,
-        type: String,
-        detail: String,
-        extra: Map<String, Any> = emptyMap(),
-    ): ResponseEntity<Any> =
-        ResponseEntity
-            .status(status)
-            .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-            .body(
-                mapOf(
-                    "type" to "urn:escrow:problem:$type",
-                    "title" to type.replace('-', ' '),
-                    "status" to status.value(),
-                    "detail" to detail,
-                ) +
-                    extra,
-            )
 
     private fun decodeChain(chain: List<String>): List<ByteArray>? = chain.map { decode(it) ?: return null }
 

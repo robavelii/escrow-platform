@@ -1,0 +1,20 @@
+# The shared staging server (infra/staging). Never production.
+api:
+  docs:
+    enabled: true
+    specs: core-api,device-api
+
+springdoc:
+  # Swagger UI needs springdoc on, but it scans nothing: it shows only the hand-written specs below, and the
+  # code-scanned /v3/api-docs stays closed (the security chain only opens its swagger-config).
+  api-docs:
+    enabled: true
+  packages-to-scan: et.escrow.nothing
+  paths-to-match: /nothing/**
+  swagger-ui:
+    enabled: true
+    urls:
+      - name: core-api
+        url: /docs/openapi/core-api.yaml
+      - name: device-api
+        url: /docs/openapi/device-api.yaml

@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.openapitools.generator.gradle.plugin.tasks.GenerateTask
 
 plugins {
     id("org.springframework.boot") version "4.1.1"
@@ -6,6 +7,7 @@ plugins {
     id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
     kotlin("jvm") version "2.3.21"
     kotlin("plugin.spring") version "2.3.21"
+    id("org.openapi.generator") version "7.25.0"
 }
 
 group = "et.escrow"
@@ -36,6 +38,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.springframework.boot:spring-boot-starter-security")
     implementation("org.springframework.boot:spring-boot-starter-oauth2-resource-server")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.0")
     implementation("org.springframework.modulith:spring-modulith-starter-core")
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
@@ -77,4 +80,54 @@ tasks.withType<Test> {
 // The *127# menu script devices run payouts with lives with the app; the backend signs and serves the same file.
 tasks.processResources {
     from("../apps/ussd-manager/menu-scripts/telebirr.json") { into("menu-scripts") }
+    // The specs Swagger UI shows where API docs are switched on (local and staging): the hand-written contracts.
+    from("../api/openapi") {
+        include("*-api.yaml")
+        into("openapi")
+    }
+}
+
+// Contract first (IMPLEMENTATION_PLAN §4.4): the specs in api/openapi are the source of truth. Each becomes Spring
+// interfaces and DTOs that the controllers implement, so a controller that drifts from its spec does not compile.
+val apiSpecs = mapOf("core" to "core-api.yaml", "admin" to "admin-api.yaml", "device" to "device-api.yaml")
+val generatedApi = layout.buildDirectory.dir("generated/openapi")
+val generateApis =
+    apiSpecs.map { (name, file) ->
+        tasks.register<GenerateTask>("generate${name.replaceFirstChar(Char::uppercase)}Api") {
+            generatorName = "kotlin-spring"
+            inputSpec = layout.projectDirectory.file("../api/openapi/$file")
+            outputDir = generatedApi.map { it.dir(name) }
+            packageName = "et.escrow.api.contract.$name"
+            apiPackage = "et.escrow.api.contract.$name"
+            modelPackage = "et.escrow.api.contract.$name.model"
+            typeMappings = mapOf("DateTime" to "java.time.Instant")
+            importMappings = mapOf("java.time.Instant" to "java.time.Instant")
+            globalProperties =
+                mapOf("apis" to "", "models" to "", "supportingFiles" to "false", "modelDocs" to "false", "apiDocs" to "false")
+            configOptions =
+                mapOf(
+                    "interfaceOnly" to "true",
+                    "skipDefaultInterface" to "true",
+                    "useSpringBoot3" to "true",
+                    "useBeanValidation" to "false",
+                    "documentationProvider" to "none",
+                    "annotationLibrary" to "none",
+                    "useTags" to "true",
+                    "requestMappingMode" to "api_interface",
+                    "enumPropertyNaming" to "UPPERCASE",
+                    "serializationLibrary" to "jackson",
+                    "exceptionHandler" to "false",
+                    "gradleBuildFile" to "false",
+                    "sourceFolder" to "src/main/kotlin",
+                )
+        }
+    }
+
+kotlin.sourceSets["main"].kotlin.srcDirs(apiSpecs.keys.map { generatedApi.get().dir("$it/src/main/kotlin") })
+
+tasks.compileKotlin { dependsOn(generateApis) }
+tasks.matching { it.name.startsWith("runKtlint") || it.name.startsWith("ktlint") }.configureEach { mustRunAfter(generateApis) }
+
+ktlint {
+    filter { exclude { it.file.path.contains("/generated/") } }
 }

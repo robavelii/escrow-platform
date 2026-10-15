@@ -11,6 +11,8 @@ spring:
     default-property-inclusion: non_null
 
 server:
+  # Client addresses (for per-address rate limits) come from X-Forwarded-For, honoured only from internal proxies.
+  forward-headers-strategy: native
   error:
     include-stacktrace: never
     include-message: never

@@ -146,6 +146,15 @@ data class Settlement(
     }
 }
 
+/** One recorded event in an escrow's life. */
+data class EscrowHistoryEntry(
+    val event: String,
+    /** The state the escrow was in after the event. */
+    val state: String,
+    val actor: String,
+    val at: java.time.Instant,
+)
+
 data class EscrowView(
     val id: UUID,
     val agreementId: UUID,
@@ -153,6 +162,10 @@ data class EscrowView(
     val version: Long,
     val buyerId: String,
     val sellerId: String,
+    /** The price agreed, before any fee. */
+    val amount: Money,
+    val feePayer: FeePayer,
+    val description: String,
     val settlement: Settlement,
     val payoutDestination: String,
     val refundDestination: String?,

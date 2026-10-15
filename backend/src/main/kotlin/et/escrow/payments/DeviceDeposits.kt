@@ -133,7 +133,8 @@ class DeviceDeposits(
     @param:Value("\${payments.device-deposits.recheck:PT20S}") private val recheck: Duration,
     @param:Value("\${payments.device-deposits.amount-quarantine:P7D}") private val quarantine: Duration,
 ) {
-    private val wallet: ReceivingWallet? =
+    /** The receiving wallet, from configuration; null when none is configured. */
+    val wallet: ReceivingWallet? =
         if (walletId.isBlank() || walletMsisdn.isBlank()) null else ReceivingWallet(walletId, walletMsisdn, walletName.ifBlank { null })
 
     /** The unique amount for a waiting escrow, assigned on first request. The buyer's number comes from its refund destination. */

@@ -24,6 +24,7 @@ import et.escrow.payments.ProviderException
 import et.escrow.payments.ProviderOperation
 import et.escrow.payments.ProviderResult
 import et.escrow.payments.ProviderStatus
+import et.escrow.payments.ReferenceVerifier
 import et.escrow.payments.TelebirrNumbers
 import et.escrow.payments.TelebirrSmsKind
 import et.escrow.payments.TelebirrSmsParser
@@ -110,6 +111,7 @@ class DeviceGateway(
     private val json: JsonMapper,
     private val devices: Devices,
     private val flags: SystemFlags,
+    verifiers: List<ReferenceVerifier>,
     @Value("\${payments.telebirr.wallet-id:}") walletId: String,
     @Value("\${payments.device-gateway.fee-reserve:20.00}") feeReserve: String,
     @param:Value("\${payments.device-gateway.command-ttl:PT5M}") private val commandTtl: Duration,
@@ -120,6 +122,12 @@ class DeviceGateway(
     val wallet: String? = walletId.ifBlank { null }
     private val feeReserve = Money.parse(feeReserve)
     private val polling = ConcurrentHashMap.newKeySet<UUID>()
+
+    /**
+     * Whether a debit SMS must be confirmed by Verify.ET before a payout counts as sent (VERIFY_ET_PLAN §5): whenever a
+     * Verify.ET key is configured. Without one (the prototype until roadmap 2.7), the SMS alone corroborates.
+     */
+    val verifyPayouts: Boolean = verifiers.any { it.supports(TELEBIRR) }
 
     /** The payment provider name, which also names the wallet's ledger accounts: `telebirr:main`. */
     val providerName: String get() = "telebirr:" + (wallet ?: throw IllegalStateException("no Telebirr wallet is configured"))
@@ -583,7 +591,7 @@ class DeviceGateway(
 
     private fun evaluate(row: CommandRow): Verdict {
         if (row.transactionId != null) return Verdict.Succeeded(row.transactionId, row.fee!!)
-        if (row.startedAt != null) corroborate(row)?.let { return it }
+        if (row.startedAt != null) (verified(row) ?: corroborate(row))?.let { return it }
         return when (row.state) {
             EXPIRED -> Verdict.Failed(if (row.deliveredAt == null) NOT_COLLECTED else NOT_STARTED)
             QUEUED ->
@@ -634,11 +642,44 @@ class DeviceGateway(
     }
 
     /**
+     * Where Verify.ET checks payouts: what the check of this payout's debit SMS concluded. Null when no SMS is under
+     * check yet. Only a receipt that matches makes it SUCCEEDED; while the check runs the payout waits, and a mismatch
+     * or a missing receipt leaves it UNKNOWN for operators, never FAILED.
+     */
+    private fun verified(row: CommandRow): Verdict? {
+        if (!verifyPayouts) return null
+        val check =
+            jdbc
+                .sql("SELECT transaction_id, fee, status, decision_reason FROM payout_verifications WHERE command_id = :id")
+                .param("id", row.id)
+                .query { rs, _ ->
+                    VerificationRow(
+                        rs.getString("transaction_id"),
+                        Money.ofCentimes(rs.getLong("fee")),
+                        rs.getString("status"),
+                        rs.getString("decision_reason"),
+                    )
+                }.optional()
+                .orElse(null) ?: return null
+        return when (check.status) {
+            PayoutVerifications.VERIFIED -> record(row, check.transactionId, check.fee)
+            PayoutVerifications.PENDING ->
+                if (row.now.isBefore(row.expiresAt.plus(resultDeadline))) {
+                    Verdict.Pending
+                } else {
+                    Verdict.Unknown("the debit SMS is still being checked with Verify.ET")
+                }
+            else -> Verdict.Unknown("Verify.ET did not confirm the debit SMS: ${check.reason ?: check.status}")
+        }
+    }
+
+    /**
      * Looks for the debit SMS of a started payout among the device's stored SMS: re-parsed here, for exactly the
      * amount, to a number that fits the recipient, written after the payout started, and not already claimed. An SMS
-     * that fits more than one started payout settles none of them and raises an alert.
+     * that fits more than one started payout settles none of them and raises an alert. Where Verify.ET checks payouts,
+     * the SMS found is handed to [PayoutVerifications] and the payout waits for its answer.
      */
-    private fun corroborate(row: CommandRow): Verdict.Succeeded? {
+    private fun corroborate(row: CommandRow): Verdict? {
         val local = localNumber(row.recipient)
         val stored =
             jdbc
@@ -649,6 +690,7 @@ class DeviceGateway(
                     WHERE e.source = :source AND e.event_type = 'telebirr.sms.debit' AND e.signature_valid
                       AND e.received_at >= :started
                       AND NOT EXISTS (SELECT 1 FROM device_commands c WHERE c.transaction_id = e.dedupe_key)
+                    AND NOT EXISTS (SELECT 1 FROM payout_verifications v WHERE v.transaction_id = e.dedupe_key)
                     ORDER BY e.seq
                     """.trimIndent(),
                 ).param("source", "device:${row.deviceId}")
@@ -695,26 +737,45 @@ class DeviceGateway(
                     ACTOR,
                 )
             }
-            jdbc
-                .sql("UPDATE device_commands SET transaction_id = :txn, fee = :fee, corroborated_at = now() WHERE id = :id")
-                .param("txn", sms.key)
-                .param("fee", fee.centimes)
-                .param("id", row.id)
-                .update()
-            audit.record(
-                ENTITY,
-                row.id.toString(),
-                ACTOR,
-                "CORROBORATED",
-                after =
-                    mapOf(
-                        "transactionId" to sms.key,
-                        "fee" to fee.toPlainString(),
-                    ),
-            )
-            return Verdict.Succeeded(sms.key, fee)
+            if (verifyPayouts) {
+                jdbc
+                    .sql("INSERT INTO payout_verifications (command_id, transaction_id, fee) VALUES (:id, :txn, :fee)")
+                    .param("id", row.id)
+                    .param("txn", sms.key)
+                    .param("fee", fee.centimes)
+                    .update()
+                audit.record(ENTITY, row.id.toString(), ACTOR, "VERIFYING", after = mapOf("transactionId" to sms.key))
+                return Verdict.Pending
+            }
+            return record(row, sms.key, fee)
         }
         return null
+    }
+
+    /** Records the debit SMS that shows the payout was sent, and what Telebirr charged for it. */
+    private fun record(
+        row: CommandRow,
+        transactionId: String,
+        fee: Money,
+    ): Verdict.Succeeded {
+        jdbc
+            .sql("UPDATE device_commands SET transaction_id = :txn, fee = :fee, corroborated_at = now() WHERE id = :id")
+            .param("txn", transactionId)
+            .param("fee", fee.centimes)
+            .param("id", row.id)
+            .update()
+        audit.record(
+            ENTITY,
+            row.id.toString(),
+            ACTOR,
+            "CORROBORATED",
+            after =
+                mapOf(
+                    "transactionId" to transactionId,
+                    "fee" to fee.toPlainString(),
+                ),
+        )
+        return Verdict.Succeeded(transactionId, fee)
     }
 
     /**
@@ -791,6 +852,15 @@ class DeviceGateway(
         val receivedAt: Instant,
     ) {
         override fun toString() = "StoredSms($key)"
+    }
+
+    private class VerificationRow(
+        val transactionId: String,
+        val fee: Money,
+        val status: String,
+        val reason: String?,
+    ) {
+        override fun toString() = "VerificationRow($transactionId, $status)"
     }
 
     private class CommandRow(
@@ -912,6 +982,7 @@ class DeviceGateway(
 
     companion object {
         const val ENTITY = "device_command"
+        const val TELEBIRR = "telebirr"
         const val ACTOR = "system:device-gateway"
         const val KIND_CONTRADICTION = "DEVICE_PAYOUT_CONTRADICTION"
         const val KIND_AMBIGUOUS_SMS = "DEVICE_PAYOUT_AMBIGUOUS_SMS"

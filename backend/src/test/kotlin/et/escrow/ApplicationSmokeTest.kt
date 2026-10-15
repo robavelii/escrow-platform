@@ -30,7 +30,8 @@ class ApplicationSmokeTest(
 
     @Test
     fun `does not expose sensitive actuator endpoints`() {
-        assertEquals(404, get("/actuator/env").statusCode())
-        assertEquals(404, get("/actuator/beans").statusCode())
+        // Not exposed, and closed to callers before routing: refused without a token, never served.
+        assertEquals(401, get("/actuator/env").statusCode())
+        assertEquals(401, get("/actuator/beans").statusCode())
     }
 }

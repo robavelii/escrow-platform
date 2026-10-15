@@ -22,5 +22,19 @@ services:
       timeout: 3s
       retries: 10
 
+  # Identity (roadmap 4.1): imports infra/keycloak/escrow-realm.json on first start. The admin login comes from the
+  # git-ignored infra/.env (KC_BOOTSTRAP_ADMIN_USERNAME / KC_BOOTSTRAP_ADMIN_PASSWORD). Point the backend at it with
+  # IDENTITY_ISSUER_URI=http://localhost:8180/realms/escrow.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.3.5
+    command: ["start-dev", "--import-realm"]
+    env_file:
+      - path: .env
+        required: true
+    ports:
+      - "127.0.0.1:8180:8080"
+    volumes:
+      - ./keycloak/escrow-realm.json:/opt/keycloak/data/import/escrow-realm.json:ro
+
 volumes:
   pgdata:

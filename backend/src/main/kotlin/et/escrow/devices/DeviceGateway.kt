@@ -24,6 +24,7 @@ import et.escrow.payments.ProviderException
 import et.escrow.payments.ProviderOperation
 import et.escrow.payments.ProviderResult
 import et.escrow.payments.ProviderStatus
+import et.escrow.payments.TelebirrNumbers
 import et.escrow.payments.TelebirrSmsKind
 import et.escrow.payments.TelebirrSmsParser
 import et.escrow.shared.Ids
@@ -941,20 +942,12 @@ class DeviceGateway(
         private val WALLET = Regex("^[a-z0-9][a-z0-9_-]*$")
         private val log = LoggerFactory.getLogger(DeviceGateway::class.java)
 
-        fun localNumber(msisdn: String): String = if (msisdn.startsWith("251") && msisdn.length == 12) "0" + msisdn.drop(3) else msisdn
+        fun localNumber(msisdn: String): String = TelebirrNumbers.local(msisdn)
 
-        /**
-         * Whether an SMS's counterparty number fits [local] (`09…`): shown in full (`2519…`), masked internationally
-         * (`2519****1234`) or masked locally (`0944****97`). No number is no match.
-         */
         fun phoneMatches(
             shown: String?,
             local: String,
-        ): Boolean {
-            if (shown == null) return false
-            val forms = listOf(local, "251" + local.drop(1))
-            return forms.any { form -> form.length == shown.length && shown.indices.all { shown[it] == '*' || shown[it] == form[it] } }
-        }
+        ): Boolean = TelebirrNumbers.matches(shown, local)
     }
 }
 

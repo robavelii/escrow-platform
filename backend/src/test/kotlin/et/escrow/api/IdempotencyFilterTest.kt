@@ -5,6 +5,7 @@ import et.escrow.escrow.EscrowException
 import et.escrow.escrow.EscrowService
 import et.escrow.escrow.FeePayer
 import et.escrow.escrow.NewAgreement
+import et.escrow.identity.TestTokens
 import et.escrow.shared.Ids
 import et.escrow.shared.Money
 import org.junit.jupiter.api.Test
@@ -50,7 +51,7 @@ import kotlin.test.assertTrue
         "api.idempotency.cleanup.enabled=false",
     ],
 )
-@Import(TestcontainersConfiguration::class, IdempotencyFilterTest.TestEndpoints::class)
+@Import(TestcontainersConfiguration::class, TestTokens.Configuration::class, IdempotencyFilterTest.TestEndpoints::class)
 class IdempotencyFilterTest
     @Autowired
     constructor(
@@ -110,16 +111,19 @@ class IdempotencyFilterTest
 
         private val http = HttpClient.newHttpClient()
         private val tag = Ids.newId().toString().takeLast(12)
+        private val caller = TestTokens.customer()
 
         private fun post(
             path: String,
             body: String = "",
             key: String? = null,
+            token: String = caller,
         ): HttpResponse<String> {
             val request =
                 HttpRequest
                     .newBuilder(URI("http://localhost:$port$path"))
                     .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer $token")
                     .POST(HttpRequest.BodyPublishers.ofString(body))
             key?.let { request.header(IdempotencyFilter.HEADER, it) }
             return http.send(request.build(), HttpResponse.BodyHandlers.ofString())
@@ -204,6 +208,17 @@ class IdempotencyFilterTest
         }
 
         @Test
+        fun `keys are the caller's own, so another user's request with the same key runs on its own`() {
+            val key = key()
+            assertEquals(201, create(key).statusCode())
+            val other =
+                post("/v1/test/escrows", """{"tag":"$tag","amount":"5000.00","failAfterCreate":false}""", key, TestTokens.customer())
+            assertEquals(201, other.statusCode())
+            assertTrue(other.headers().firstValue("Idempotent-Replayed").isEmpty, "not replayed from someone else's request")
+            assertEquals(2, escrowsCreated())
+        }
+
+        @Test
         fun `ten concurrent requests with one key run once and all get the same response`() {
             val key = key()
             val start = CountDownLatch(1)
@@ -258,7 +273,11 @@ class IdempotencyFilterTest
             val id = idOf(create(key()))
             val response =
                 http.send(
-                    HttpRequest.newBuilder(URI("http://localhost:$port/v1/test/escrows/$id")).build(),
+                    HttpRequest
+                        .newBuilder(
+                            URI("http://localhost:$port/v1/test/escrows/$id"),
+                        ).header("Authorization", "Bearer $caller")
+                        .build(),
                     HttpResponse.BodyHandlers.ofString(),
                 )
             assertEquals(200, response.statusCode())

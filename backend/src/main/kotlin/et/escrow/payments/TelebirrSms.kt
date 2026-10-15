@@ -147,3 +147,32 @@ object TelebirrSmsParser {
     /** "2,206.02" → 2206.02 ETB. */
     internal fun decimal(text: String): Money = Money.parse(text.replace(",", ""))
 }
+
+/** Ethio telecom mobile numbers as Telebirr shows them. */
+object TelebirrNumbers {
+    private val LOCAL = Regex("^09\\d{8}$")
+
+    /** `2519…` → `09…`; anything else unchanged. */
+    fun local(msisdn: String): String = if (msisdn.startsWith("251") && msisdn.length == 12) "0" + msisdn.drop(3) else msisdn
+
+    /** The local `09…` number in [destination] (`telebirr:09…` or `telebirr:2519…`), or null when it holds none. */
+    fun fromDestination(destination: String?): String? =
+        destination
+            ?.removePrefix("telebirr:")
+            ?.takeIf { destination.startsWith("telebirr:") }
+            ?.let(::local)
+            ?.takeIf { LOCAL.matches(it) }
+
+    /**
+     * Whether an SMS's counterparty number fits [local] (`09…`): shown in full (`2519…`), masked internationally
+     * (`2519****1234`) or masked locally (`0944****97`). No number is no match.
+     */
+    fun matches(
+        shown: String?,
+        local: String,
+    ): Boolean {
+        if (shown == null) return false
+        val forms = listOf(local, "251" + local.drop(1))
+        return forms.any { form -> form.length == shown.length && shown.indices.all { shown[it] == '*' || shown[it] == form[it] } }
+    }
+}

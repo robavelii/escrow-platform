@@ -4,7 +4,10 @@ import et.escrow.escrow.EscrowState
 import et.escrow.payments.DepositMatcher
 import et.escrow.payments.MatchContext
 import et.escrow.payments.MatchDecision
+import et.escrow.payments.ReceiptAllocation
+import et.escrow.payments.ReceiptSource
 import et.escrow.payments.ReceivingWallet
+import et.escrow.payments.RecordedReceipt
 import et.escrow.payments.ReferenceEvidence
 import et.escrow.payments.SettlementMatch
 import et.escrow.payments.TransactionReference
@@ -19,9 +22,14 @@ import net.jqwik.api.constraints.IntRange
 import net.jqwik.api.constraints.LongRange
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+
+/** The device recorded this receipt in the ledger as money that fits no escrow yet. */
+private fun unallocated(amount: Money) =
+    RecordedReceipt("DET1AB2C3D", "main", amount, ReceiptSource.DEVICE, ReceiptAllocation.UNALLOCATED, null)
 
 /**
  * Property-based checks of the deposit-by-reference funding rules (VERIFY_ET_PLAN §4): whatever the verifier returns,
@@ -66,14 +74,40 @@ class DepositMatcherProperties {
         assertNotEquals(MatchDecision.Fund, DepositMatcher.decide(receipt, ctx), defect.name)
     }
 
+    @Property
+    fun `a receipt the device confirmed funds above the cap and while verify-only funding is paused`(
+        @ForAll @LongRange(min = 200_001, max = 50_000_000) centimes: Long,
+        @ForAll paused: Boolean,
+    ) {
+        val amount = Money.ofCentimes(centimes)
+        val ctx = context(amount).copy(verifyOnlyPaused = paused, recorded = unallocated(amount))
+        assertEquals(MatchDecision.Fund, DepositMatcher.decide(evidence(amount), ctx))
+    }
+
+    @Property
+    fun `a capped or paused receipt waits for the device while it may still confirm, then goes to review`(
+        @ForAll @LongRange(min = 200_001, max = 50_000_000) centimes: Long,
+        @ForAll paused: Boolean,
+    ) {
+        val amount = Money.ofCentimes(centimes)
+        val ctx = context(amount).copy(verifyOnlyPaused = paused)
+        assertTrue(DepositMatcher.decide(evidence(amount), ctx.copy(awaitingCorroboration = true)) is MatchDecision.Wait)
+        assertTrue(DepositMatcher.decide(evidence(amount), ctx) is MatchDecision.Review)
+    }
+
     @Property(tries = 2000)
     fun `whatever the verifier says, funding implies every check held`(
         @ForAll("receipts") receipt: ReferenceEvidence,
         @ForAll("contexts") ctx: MatchContext,
     ) {
-        if (DepositMatcher.decide(receipt, ctx) != MatchDecision.Fund) return
+        val decision = DepositMatcher.decide(receipt, ctx)
+        if (decision is MatchDecision.Wait) assertTrue(ctx.awaitingCorroboration && ctx.recorded == null)
+        if (decision != MatchDecision.Fund) return
         assertEquals(ctx.deposit, receipt.amount)
-        assertTrue(receipt.amount <= ctx.verifyOnlyCap)
+        // Verification alone funds only up to the cap and while not paused; beyond that the device must have seen the money.
+        val corroborated = ctx.recorded?.let { it.allocation == ReceiptAllocation.UNALLOCATED && it.amount == receipt.amount } == true
+        assertTrue(corroborated || (receipt.amount <= ctx.verifyOnlyCap && !ctx.verifyOnlyPaused))
+        assertNotEquals(ReceiptAllocation.ESCROW, ctx.recorded?.allocation)
         assertEquals(EscrowState.AWAITING_DEPOSIT, ctx.escrowState)
         assertEquals(true, receipt.firstConfirmation)
         assertEquals("telebirr", receipt.provider)
@@ -134,7 +168,10 @@ class DepositMatcherProperties {
         AMBIGUOUS_MATCH,
         RECEIVER_UNKNOWN,
         ABOVE_CAP,
+        PAUSED,
         OTHER_PROVIDER,
+        ALREADY_FUNDED_AN_ESCROW,
+        DEVICE_SAW_ANOTHER_AMOUNT,
         ;
 
         fun apply(
@@ -156,7 +193,12 @@ class DepositMatcherProperties {
                 AMBIGUOUS_MATCH -> receipt.copy(settlementMatch = SettlementMatch(matched = true, ambiguous = true)) to ctx
                 RECEIVER_UNKNOWN -> receipt.copy(receiverAccount = null, settlementMatch = null) to ctx
                 ABOVE_CAP -> receipt to ctx.copy(verifyOnlyCap = receipt.amount - Money.ofCentimes(1))
+                PAUSED -> receipt to ctx.copy(verifyOnlyPaused = true)
                 OTHER_PROVIDER -> receipt.copy(provider = "cbe") to ctx
+                ALREADY_FUNDED_AN_ESCROW ->
+                    receipt to
+                        ctx.copy(recorded = unallocated(receipt.amount).copy(allocation = ReceiptAllocation.ESCROW, escrowId = UUID(0, 1)))
+                DEVICE_SAW_ANOTHER_AMOUNT -> receipt to ctx.copy(recorded = unallocated(receipt.amount + Money.ofCentimes(1)))
             }
     }
 
@@ -198,5 +240,29 @@ class DepositMatcherProperties {
                 Arbitraries.longs().between(1, 300_000).map(Money::ofCentimes),
                 Arbitraries.longs().between(1, 300_000).map(Money::ofCentimes),
                 Arbitraries.of(EscrowState.AWAITING_DEPOSIT, EscrowState.AWAITING_DEPOSIT, EscrowState.FUNDED, EscrowState.EXPIRED),
-            ).`as` { deposit, cap, state -> context(deposit, cap, state) }
+                Arbitraries.of(false, false, true),
+                Arbitraries.of(false, true),
+                Arbitraries
+                    .longs()
+                    .between(1, 300_000)
+                    .map(Money::ofCentimes)
+                    .injectNull(0.6),
+                Arbitraries.of(ReceiptAllocation::class.java),
+            ).`as` { deposit, cap, state, paused, awaiting, recordedAmount, allocation ->
+                context(deposit, cap, state).copy(
+                    verifyOnlyPaused = paused,
+                    awaitingCorroboration = awaiting,
+                    recorded =
+                        recordedAmount?.let {
+                            unallocated(it).copy(
+                                allocation = allocation,
+                                escrowId =
+                                    UUID(0, 1).takeIf {
+                                        allocation ==
+                                            ReceiptAllocation.ESCROW
+                                    },
+                            )
+                        },
+                )
+            }
 }

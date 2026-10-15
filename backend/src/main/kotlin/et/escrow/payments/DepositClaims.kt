@@ -3,6 +3,7 @@ package et.escrow.payments
 import et.escrow.audit.AuditTrail
 import et.escrow.escrow.EscrowService
 import et.escrow.escrow.EscrowState
+import et.escrow.ledger.Posting
 import et.escrow.ops.Limit
 import et.escrow.ops.Limits
 import et.escrow.ops.SystemFlag
@@ -114,6 +115,11 @@ sealed interface MatchDecision {
         val code: String,
         val reason: String,
     ) : MatchDecision
+
+    /** Not yet: the device may still confirm the money with a balance delta. Decide again later. */
+    data class Wait(
+        val reason: String,
+    ) : MatchDecision
 }
 
 data class MatchContext(
@@ -126,14 +132,22 @@ data class MatchContext(
     val now: Instant,
     /** Reconciliation found the wallet short (or could not check it): a verified reference alone must not fund. */
     val verifyOnlyPaused: Boolean = false,
+    /** The same transaction as the ledger already records it, if it does: the device saw the money arrive. */
+    val recorded: RecordedReceipt? = null,
+    /** A reference that needs more than verification should wait for the device's balance delta rather than go to review. */
+    val awaitingCorroboration: Boolean = false,
 )
 
 /**
  * The funding checks of VERIFY_ET_PLAN §4, as a pure function of the evidence and the escrow (locked by the caller).
  * Only a receipt that passes every check funds an escrow; failures that prove the receipt is not for this escrow are
  * REJECTED, and anything a human should look at goes to REVIEW. The uniqueness of the reference (check 5) is enforced
- * by the database before a claim exists. Check 7 (sender name resembles the buyer) needs real identities (roadmap 4.1)
- * and is not applied yet.
+ * by the database before a claim exists, and a receipt the ledger already holds for an escrow is rejected. Check 7
+ * (sender name resembles the buyer) needs real identities (roadmap 4.1) and is not applied yet.
+ *
+ * A receipt the device has already confirmed with a balance delta ([MatchContext.recorded], unallocated) funds at any
+ * amount and despite a verify-only pause: the money is known to be in the wallet. Otherwise, above the cap or while
+ * paused, the claim waits for that confirmation while [MatchContext.awaitingCorroboration], then goes to review.
  */
 object DepositMatcher {
     val CLOCK_SKEW: Duration = Duration.ofMinutes(5)
@@ -175,6 +189,11 @@ object DepositMatcher {
         if (wallet.name != null && evidence.receiverName != null && !sameName(wallet.name, evidence.receiverName)) {
             return MatchDecision.Reject("wrong_receiver_name", "the receiver's name is not our wallet's")
         }
+        // 5. Not recorded for an escrow already, by either path.
+        val recorded = context.recorded
+        if (recorded?.allocation == ReceiptAllocation.ESCROW) {
+            return MatchDecision.Reject("already_recorded", "the receipt has already funded an escrow")
+        }
 
         // 6. The escrow still waits for this deposit (not funded already, not expired).
         if (context.escrowState != EscrowState.AWAITING_DEPOSIT) {
@@ -186,15 +205,31 @@ object DepositMatcher {
         }
         // 5. Never confirmed by anyone before.
         if (evidence.firstConfirmation != true) return MatchDecision.Review("confirmed_elsewhere", "the receipt was confirmed before")
-        // Corroboration policy: while reconciliation has verify-only funding paused, or above the cap, a verified
-        // reference alone is not enough.
+        // Corroboration policy: a verified reference plus the device's balance delta funds at any amount.
+        if (recorded != null) {
+            if (recorded.amount != evidence.amount) {
+                return MatchDecision.Review("recorded_amount_differs", "the device recorded ${recorded.amount} for this receipt")
+            }
+            return MatchDecision.Fund
+        }
+        // While reconciliation has verify-only funding paused, or above the cap, a verified reference alone is not enough.
         if (context.verifyOnlyPaused) {
+            if (context.awaitingCorroboration) {
+                return MatchDecision.Wait(
+                    "verify-only funding is paused; waiting for the device's balance delta",
+                )
+            }
             return MatchDecision.Review(
                 "verify_only_paused",
                 "verify-only funding is paused by wallet reconciliation; an operator must confirm the wallet balance",
             )
         }
         if (evidence.amount > context.verifyOnlyCap) {
+            if (context.awaitingCorroboration) {
+                return MatchDecision.Wait(
+                    "above the verify-only cap; waiting for the device's balance delta",
+                )
+            }
             return MatchDecision.Review(
                 "above_verify_only_cap",
                 "deposits above ${context.verifyOnlyCap} need an operator to confirm the wallet balance",
@@ -265,12 +300,14 @@ class DepositClaims(
     private val flags: SystemFlags,
     private val audit: AuditTrail,
     private val verifiers: List<ReferenceVerifier>,
+    private val receipts: TelebirrReceipts,
     @Value("\${payments.telebirr.wallet-id:}") walletId: String,
     @Value("\${payments.telebirr.wallet-msisdn:}") walletMsisdn: String,
     @Value("\${payments.telebirr.wallet-name:}") walletName: String,
     @param:Value("\${payments.deposit-claims.unresolved-after:PT30M}") private val unresolvedAfter: Duration,
     @param:Value("\${payments.deposit-claims.not-found-recheck:PT2M}") private val notFoundRecheck: Duration,
     @param:Value("\${payments.deposit-claims.lease:PT2M}") private val lease: Duration,
+    @param:Value("\${payments.deposit-claims.corroboration-wait:PT10M}") private val corroborationWait: Duration,
 ) {
     private val wallet: ReceivingWallet? =
         if (walletId.isBlank() || walletMsisdn.isBlank()) null else ReceivingWallet(walletId, walletMsisdn, walletName.ifBlank { null })
@@ -452,6 +489,8 @@ class DepositClaims(
         asOf: Instant,
     ): ClaimStatus {
         val escrow = escrows.lockForDecision(claim.escrowId)
+        // After the escrow lock, like the device path, so the two never wait on each other in opposite orders.
+        val recorded = receipts.lock(claim.reference)
         val context =
             MatchContext(
                 escrowState = escrow.state,
@@ -462,15 +501,59 @@ class DepositClaims(
                 now = asOf,
                 // Under a SHARE lock: a pause committed before this decision is seen, one in progress waits for it.
                 verifyOnlyPaused = flags.lockedValue(SystemFlag.VERIFY_ONLY_FUNDING_PAUSED),
+                recorded = recorded,
+                awaitingCorroboration = Duration.between(claim.submittedAt, asOf) < corroborationWait,
             )
         return when (val decision = DepositMatcher.decide(evidence, context)) {
-            MatchDecision.Fund -> {
-                escrows.confirmDeposit(escrow.id, wallet!!.ledgerProvider, claim.reference, evidence.amount, ACTOR)
-                finish(claim, ClaimStatus.ACCEPTED, "funded", "verified receipt passed every check", evidence)
-            }
+            MatchDecision.Fund -> fund(claim, escrow.id, evidence, recorded, asOf)
             is MatchDecision.Reject -> finish(claim, ClaimStatus.REJECTED, decision.code, decision.reason, evidence)
             is MatchDecision.Review -> review(claim, decision.code, decision.reason, evidence)
+            is MatchDecision.Wait ->
+                update(
+                    claim,
+                    ClaimStatus.PENDING,
+                    nextCheck = maxOf(asOf.plus(POLL), claim.submittedAt.plus(corroborationWait)),
+                    clearRequest = true,
+                    error = decision.reason,
+                )
         }
+    }
+
+    /**
+     * Funds the escrow: from the wallet's cash when the receipt is new to the ledger (claimed first, so the device path
+     * cannot record it as well), or by allocating the unallocated receipt the device already recorded.
+     */
+    private fun fund(
+        claim: DepositClaim,
+        escrowId: UUID,
+        evidence: ReferenceEvidence,
+        recorded: RecordedReceipt?,
+        asOf: Instant,
+    ): ClaimStatus {
+        val wallet = wallet!!
+        if (recorded == null) {
+            if (!receipts.claim(claim.reference, wallet.id, evidence.amount, ReceiptSource.REFERENCE, escrowId)) {
+                // The device recorded it a moment ago: decide again on what it recorded.
+                return update(claim, claim.status, nextCheck = asOf.plus(POLL), error = "the receipt was recorded meanwhile")
+            }
+            escrows.confirmDeposit(escrowId, wallet.ledgerProvider, claim.reference, evidence.amount, ACTOR)
+            return finish(claim, ClaimStatus.ACCEPTED, "funded", "verified receipt passed every check", evidence)
+        }
+        check(receipts.allocate(claim.reference, escrowId)) { "receipt for claim ${claim.id} is not unallocated" }
+        escrows.fundDeposit(
+            escrowId,
+            listOf(Posting.debit(receipts.unallocated(recorded.wallet), evidence.amount)),
+            wallet.ledgerProvider,
+            claim.reference,
+            ACTOR,
+        )
+        return finish(
+            claim,
+            ClaimStatus.ACCEPTED,
+            "funded_corroborated",
+            "verified receipt, confirmed by the device's balance delta",
+            evidence,
+        )
     }
 
     /** REVIEW the claim and, when the escrow is still waiting, move it to DEPOSIT_REVIEW so an operator sees it. */

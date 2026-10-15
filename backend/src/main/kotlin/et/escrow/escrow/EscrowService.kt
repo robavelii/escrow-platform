@@ -7,9 +7,11 @@ import et.escrow.ledger.BalanceStrategy
 import et.escrow.ledger.JournalRequest
 import et.escrow.ledger.LedgerService
 import et.escrow.ledger.Posting
+import et.escrow.ledger.Side
 import et.escrow.ops.Limits
 import et.escrow.shared.Ids
 import et.escrow.shared.Money
+import et.escrow.shared.sum
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Service
@@ -149,9 +151,28 @@ class EscrowService(
     ): EscrowView {
         val escrow = lock(escrowId)
         if (amount != escrow.settlement.deposit) throw DepositAmountMismatchException(escrow.settlement.deposit, amount)
-        val providerAccount = providerAccount(provider)
+        return fundDeposit(escrowId, listOf(Posting.debit(providerAccount(provider), amount)), provider, providerReference, actor)
+    }
+
+    /**
+     * Funds the escrow from [sources]: debits that together make exactly the deposit, credited to the buyer's held
+     * account. For a deposit that is not plain cash at the provider, e.g. money first recorded as an unallocated receipt,
+     * or a device deposit whose unique amount is a few centimes short of the deposit. The caller opens the accounts.
+     */
+    @Transactional
+    fun fundDeposit(
+        escrowId: UUID,
+        sources: List<Posting>,
+        provider: String,
+        providerReference: String,
+        actor: String,
+    ): EscrowView {
+        val escrow = lock(escrowId)
+        require(sources.isNotEmpty() && sources.all { it.side == Side.DEBIT }) { "deposit sources must be debits" }
+        val total = sources.map { it.amount }.sum()
+        if (total != escrow.settlement.deposit) throw DepositAmountMismatchException(escrow.settlement.deposit, total)
         return transition(escrow, EscrowEvent.DEPOSIT_CONFIRMED, actor, mapOf("provider" to provider, "reference" to providerReference)) {
-            listOf(Posting.debit(providerAccount, amount), Posting.credit(buyerHeld(escrowId), amount))
+            sources + Posting.credit(buyerHeld(escrowId), total)
         }
     }
 

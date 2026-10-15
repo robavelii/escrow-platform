@@ -1,0 +1,117 @@
+package et.escrow.identity
+
+import et.escrow.audit.AuditTrail
+import et.escrow.shared.Ids
+import org.springframework.core.MethodParameter
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.security.core.context.SecurityContextHolder
+import org.springframework.security.oauth2.jwt.Jwt
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
+import org.springframework.stereotype.Component
+import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Transactional
+import org.springframework.web.bind.support.WebDataBinderFactory
+import org.springframework.web.context.request.NativeWebRequest
+import org.springframework.web.method.support.HandlerMethodArgumentResolver
+import org.springframework.web.method.support.ModelAndViewContainer
+import java.util.UUID
+
+/** What a signed-in person may do. Comes from the token's realm roles, as Keycloak issued them. */
+enum class Role(
+    /** The realm role in the token. */
+    val realmRole: String,
+) {
+    /** Buys and sells through escrow, on core-api. */
+    CUSTOMER("customer"),
+
+    /** Works the back-office, on admin-api, and only after a second factor. */
+    OPERATOR("operator"),
+    ;
+
+    val authority: String get() = "ROLE_$name"
+
+    companion object {
+        fun ofRealmRole(role: String): Role? = entries.firstOrNull { it.realmRole == role }
+    }
+}
+
+/** The person behind the current request: our id for them, what the token lets them do, and how they signed in. */
+data class CurrentUser(
+    val id: UUID,
+    val roles: Set<Role>,
+    /** The token shows a second factor (TOTP, a security key). */
+    val mfa: Boolean,
+) {
+    /** How this person appears in the audit trail, approvals and escrow parties. */
+    val actor: String get() = "user:$id"
+}
+
+/**
+ * The users we know, keyed by the token issuer and subject. A person gets an id the first time a valid token for them
+ * reaches the API; the id never changes, even if Keycloak's own user is renamed.
+ */
+@Service
+class Users(
+    private val jdbc: JdbcClient,
+    private val ids: Ids,
+    private val audit: AuditTrail,
+) {
+    /** The user for this verified token, created on first sight. */
+    @Transactional
+    fun current(
+        jwt: Jwt,
+        tokens: TokenRules,
+    ): CurrentUser {
+        val issuer = jwt.issuer?.toString() ?: throw IllegalArgumentException("the token has no issuer")
+        val subject = jwt.subject ?: throw IllegalArgumentException("the token has no subject")
+        val id = ids.next()
+        val created =
+            jdbc
+                .sql("INSERT INTO users (id, issuer, subject) VALUES (:id, :issuer, :subject) ON CONFLICT (issuer, subject) DO NOTHING")
+                .param("id", id)
+                .param("issuer", issuer)
+                .param("subject", subject)
+                .update() == 1
+        val userId =
+            if (created) {
+                audit.record(ENTITY, id.toString(), "user:$id", "REGISTERED")
+                id
+            } else {
+                jdbc
+                    .sql("SELECT id FROM users WHERE issuer = :issuer AND subject = :subject")
+                    .param("issuer", issuer)
+                    .param("subject", subject)
+                    .query(UUID::class.java)
+                    .single()
+            }
+        return CurrentUser(userId, tokens.roles(jwt), tokens.hasMfa(jwt))
+    }
+
+    companion object {
+        const val ENTITY = "user"
+    }
+}
+
+/**
+ * Lets a controller take a [CurrentUser] parameter. Only routes behind a token rule ever see one; anywhere else the
+ * parameter fails rather than defaulting to someone.
+ */
+@Component
+class CurrentUserResolver(
+    private val users: Users,
+    private val tokens: TokenRules,
+) : HandlerMethodArgumentResolver {
+    override fun supportsParameter(parameter: MethodParameter) = parameter.parameterType == CurrentUser::class.java
+
+    override fun resolveArgument(
+        parameter: MethodParameter,
+        mavContainer: ModelAndViewContainer?,
+        webRequest: NativeWebRequest,
+        binderFactory: WebDataBinderFactory?,
+    ): CurrentUser {
+        val authentication =
+            SecurityContextHolder.getContext().authentication as? JwtAuthenticationToken
+                ?: throw IllegalStateException("no verified token on this request")
+        return users.current(authentication.token, tokens)
+    }
+}

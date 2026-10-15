@@ -317,12 +317,17 @@ class DepositClaimsTest
         }
 
         @Test
-        fun `a deposit above the verify-only cap needs an operator`() {
+        fun `a deposit above the verify-only cap waits for the device, then needs an operator`() {
             val escrow = awaiting("2500.00")
             val reference = reference()
             verifier.script(reference, receipt(amount = "2500.00"))
             val id = submit(escrow, reference).claimId!!
             claims.processDue()
+            assertEquals(ClaimStatus.PENDING, claims.find(id).status, "the device may still confirm the money")
+            assertEquals(EscrowState.AWAITING_DEPOSIT, escrows.find(escrow.id).state)
+            claims.processDue(asOf = later(9))
+            assertEquals(1, verifier.calls[reference], "not re-verified before the wait is over")
+            claims.processDue(asOf = later(11))
             assertEquals("above_verify_only_cap", claims.find(id).decision)
             assertEquals(EscrowState.DEPOSIT_REVIEW, escrows.find(escrow.id).state)
         }
@@ -337,6 +342,8 @@ class DepositClaimsTest
                 verifier.script(reference, receipt())
                 val id = submit(escrow, reference).claimId!!
                 claims.processDue()
+                assertEquals(ClaimStatus.PENDING, claims.find(id).status, "the device may still confirm the money")
+                claims.processDue(asOf = later(11))
                 assertEquals("verify_only_paused", claims.find(id).decision)
                 assertEquals(EscrowState.DEPOSIT_REVIEW, escrows.find(escrow.id).state)
                 assertEquals(0, deposits(escrow.id))

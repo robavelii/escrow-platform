@@ -1,0 +1,153 @@
+package et.escrow.api
+
+import et.escrow.shared.Money
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.stereotype.Component
+import org.springframework.transaction.annotation.Transactional
+import java.time.Instant
+import java.util.UUID
+
+/**
+ * Read models for the operator console (roadmap 4.4): read-only queries across modules, so the queues can be listed in
+ * one call each. Nothing here writes; every operator action goes through a domain service instead.
+ */
+@Component
+@Transactional(readOnly = true)
+class AdminReads(
+    private val jdbc: JdbcClient,
+) {
+    data class UnknownPayout(
+        val intentId: UUID,
+        val escrowId: UUID,
+        val kind: String,
+        val amount: Money,
+        val provider: String,
+        val status: String,
+        val providerReference: String?,
+        val submittedAt: Instant?,
+    )
+
+    data class Receipt(
+        val transactionId: String,
+        val wallet: String,
+        val amount: Money,
+        val recordedBy: String,
+        val recordedAt: Instant,
+    )
+
+    data class LedgerEntry(
+        val at: Instant,
+        val kind: String,
+        val account: String,
+        val side: String,
+        val amount: Money,
+    )
+
+    data class DeviceHealth(
+        val id: UUID,
+        val label: String,
+        val status: String,
+        val quarantineReason: String?,
+        val enrolledAt: Instant,
+        val lastAttestedAt: Instant?,
+        val lastPollAt: Instant?,
+        val ticketValid: Boolean,
+        val assignedWallet: String?,
+        val openCommand: Boolean,
+    )
+
+    fun unknownPayouts(): List<UnknownPayout> =
+        jdbc
+            .sql("SELECT * FROM payment_intents WHERE status = 'UNKNOWN' ORDER BY updated_at LIMIT $LIMIT")
+            .query { rs, _ ->
+                UnknownPayout(
+                    rs.getObject("id", UUID::class.java),
+                    rs.getObject("escrow_id", UUID::class.java),
+                    rs.getString("kind"),
+                    Money.ofCentimes(rs.getLong("amount")),
+                    rs.getString("provider"),
+                    rs.getString("status"),
+                    rs.getString("provider_reference"),
+                    rs.getTimestamp("submitted_at")?.toInstant(),
+                )
+            }.list()
+
+    /** The escrows in [state], the longest waiting first. */
+    fun escrowsIn(state: String): List<UUID> =
+        jdbc
+            .sql("SELECT id FROM escrows WHERE state = :state ORDER BY updated_at LIMIT $LIMIT")
+            .param("state", state)
+            .query(UUID::class.java)
+            .list()
+            .filterNotNull()
+
+    fun unallocatedReceipts(): List<Receipt> =
+        jdbc
+            .sql("SELECT * FROM telebirr_receipts WHERE allocation = 'UNALLOCATED' ORDER BY recorded_at LIMIT $LIMIT")
+            .query { rs, _ ->
+                Receipt(
+                    rs.getString("transaction_id"),
+                    rs.getString("wallet"),
+                    Money.ofCentimes(rs.getLong("amount")),
+                    rs.getString("recorded_by"),
+                    rs.getTimestamp("recorded_at").toInstant(),
+                )
+            }.list()
+
+    fun ledger(escrowId: UUID): List<LedgerEntry> =
+        jdbc
+            .sql(
+                """
+                SELECT t.created_at, t.kind, a.code, e.side, e.amount
+                FROM ledger_entries e
+                JOIN ledger_transactions t ON t.id = e.transaction_id
+                JOIN ledger_accounts a ON a.id = e.account_id
+                WHERE t.escrow_id = :escrow
+                ORDER BY e.created_at, t.id, e.side DESC, a.code
+                """.trimIndent(),
+            ).param("escrow", escrowId)
+            .query { rs, _ ->
+                LedgerEntry(
+                    rs.getTimestamp("created_at").toInstant(),
+                    rs.getString("kind"),
+                    rs.getString("code"),
+                    rs.getString("side"),
+                    Money.ofCentimes(rs.getLong("amount")),
+                )
+            }.list()
+
+    fun devices(): List<DeviceHealth> =
+        jdbc
+            .sql(
+                """
+                SELECT d.id, d.label, d.status, d.quarantine_reason, d.enrolled_at, d.last_attested_at, h.last_poll_at,
+                       device_has_valid_ticket(d.id) AS ticket_valid,
+                       (SELECT a.wallet FROM payout_device_assignments a
+                        WHERE a.device_id = d.id
+                          AND a.seq = (SELECT max(b.seq) FROM payout_device_assignments b WHERE b.wallet = a.wallet)
+                        LIMIT 1) AS assigned_wallet,
+                       EXISTS (SELECT 1 FROM device_commands c
+                               WHERE c.device_id = d.id AND c.state IN ('QUEUED', 'DELIVERED') AND c.result_status IS NULL)
+                           AS open_command
+                FROM devices d LEFT JOIN device_heartbeats h ON h.device_id = d.id
+                ORDER BY d.enrolled_at DESC
+                """.trimIndent(),
+            ).query { rs, _ ->
+                DeviceHealth(
+                    rs.getObject("id", UUID::class.java),
+                    rs.getString("label"),
+                    rs.getString("status"),
+                    rs.getString("quarantine_reason"),
+                    rs.getTimestamp("enrolled_at").toInstant(),
+                    rs.getTimestamp("last_attested_at")?.toInstant(),
+                    rs.getTimestamp("last_poll_at")?.toInstant(),
+                    rs.getBoolean("ticket_valid"),
+                    rs.getString("assigned_wallet"),
+                    rs.getBoolean("open_command"),
+                )
+            }.list()
+
+    private companion object {
+        const val LIMIT = 500
+    }
+}

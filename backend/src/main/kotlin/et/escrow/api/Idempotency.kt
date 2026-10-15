@@ -30,7 +30,7 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * Makes every mutating API request (POST, PUT, PATCH, DELETE under [pathPrefix]) idempotent by its `Idempotency-Key`
+ * Makes every mutating API request (POST, PUT, PATCH, DELETE under one of the path prefixes) idempotent by its `Idempotency-Key`
  * header, following draft-ietf-httpapi-idempotency-key-header.
  *
  * The whole request runs in ONE database transaction that the endpoint's services join:
@@ -47,12 +47,16 @@ class IdempotencyFilter(
     private val tx: TransactionTemplate,
     private val jdbc: JdbcClient,
     private val json: JsonMapper,
-    @param:Value("\${api.idempotency.path-prefix:/v1/}") private val pathPrefix: String,
+    @Value("\${api.idempotency.path-prefixes:/v1/,/admin/v1/}") pathPrefixes: String,
     @param:Value("\${api.idempotency.retention:PT24H}") private val retention: Duration,
     @param:Value("\${api.idempotency.max-body:1MB}") private val maxBody: DataSize,
 ) : OncePerRequestFilter() {
-    override fun shouldNotFilter(request: HttpServletRequest): Boolean =
-        request.method !in MUTATING || !request.requestURI.removePrefix(request.contextPath).startsWith(pathPrefix)
+    private val pathPrefixes = pathPrefixes.split(',').map(String::trim).filter(String::isNotEmpty)
+
+    override fun shouldNotFilter(request: HttpServletRequest): Boolean {
+        val path = request.requestURI.removePrefix(request.contextPath)
+        return request.method !in MUTATING || pathPrefixes.none { path.startsWith(it) }
+    }
 
     override fun doFilterInternal(
         request: HttpServletRequest,

@@ -12,6 +12,12 @@ info:
       `insufficient_user_authentication`, so the console can ask the operator to sign in again.
     - **Errors.** RFC 9457 `application/problem+json`, with a stable `type` per error.
     - **Idempotency.** Every mutating operation requires an `Idempotency-Key` header.
+    - **Cloudflare Access.** In front of the deployable, Cloudflare Access authenticates operators first; every
+      request must carry its `Cf-Access-Jwt-Assertion`, which the backend verifies (team, audience, signature).
+      Anything else is refused with `403 access-required`, whatever token it carries.
+    - **Read-only money.** The ledger and the audit trail are read here, never written. Every action goes through a
+      domain service and is recorded in the audit trail; anything that moves money or lifts a control is
+      maker-checker: one operator requests it, a second approves it.
   contact:
     name: Escrow platform team
   license:
@@ -25,6 +31,16 @@ security:
 tags:
   - name: identity
     description: Who the operator is.
+  - name: queues
+    description: What needs an operator.
+  - name: escrows
+    description: One escrow in full, its ledger and its audit trail.
+  - name: approvals
+    description: Maker-checker.
+  - name: controls
+    description: Kill switches, limits and alerts.
+  - name: devices
+    description: The payment phones.
 paths:
   /admin/v1/me:
     get:
@@ -47,6 +63,458 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /admin/v1/queues/payouts-unknown:
+    get:
+      operationId: listUnknownPayouts
+      tags: [queues]
+      summary: Payouts whose outcome is unknown
+      description: Never paid again without evidence; resolving one is maker-checker (`PAYOUT_NOT_EXECUTED`).
+      responses:
+        '200':
+          description: Oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PayoutList'
+              example:
+                items:
+                  - intentId: 0199e5c4-9999-7a1b-8c2d-3e4f5a6b7c8d
+                    escrowId: 0199e5c4-6666-7f70-8b9c-1d2e3f4a5b6c
+                    kind: RELEASE
+                    amount: {minor: '495000', currency: ETB}
+                    provider: telebirr:main
+                    status: UNKNOWN
+                    providerReference: 0199e5c4-aaaa-7b2c-8d3e-4f5a6b7c8d9e
+                    submittedAt: '2026-10-15T09:40:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/v1/queues/deposit-review:
+    get:
+      operationId: listDepositReview
+      tags: [queues]
+      summary: Escrows whose deposit needs an operator
+      responses:
+        '200':
+          $ref: '#/components/responses/EscrowSummaries'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/v1/queues/disputes:
+    get:
+      operationId: listDisputes
+      tags: [queues]
+      summary: Escrows in dispute
+      responses:
+        '200':
+          $ref: '#/components/responses/EscrowSummaries'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/v1/queues/unallocated-receipts:
+    get:
+      operationId: listUnallocatedReceipts
+      tags: [queues]
+      summary: Money that reached the wallet but fits no escrow
+      responses:
+        '200':
+          description: Oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReceiptList'
+              example:
+                items:
+                  - transactionId: DE12ABC345
+                    wallet: main
+                    amount: {minor: '500000', currency: ETB}
+                    recordedBy: DEVICE
+                    recordedAt: '2026-10-15T09:20:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/v1/escrows/{escrowId}:
+    get:
+      operationId: getEscrowDetail
+      tags: [escrows]
+      summary: One escrow in full
+      description: Parties, destinations, deposit claims, payout attempts and every recorded event with its actor.
+      parameters:
+        - $ref: '#/components/parameters/EscrowId'
+      responses:
+        '200':
+          description: The escrow.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowDetail'
+              example:
+                summary: &summaryExample
+                  escrowId: 0199e5c4-6666-7f70-8b9c-1d2e3f4a5b6c
+                  state: DISPUTED
+                  buyerId: user:0199e5c4-7a3e-7c41-9d2a-5b8f1e6a2c10
+                  sellerId: user:0199e5c4-7b4f-7d52-8e3b-6c9f2a7b3d21
+                  amount: {minor: '500000', currency: ETB}
+                  deposit: {minor: '500000', currency: ETB}
+                  description: Used Samsung A54, 128 GB, boxed
+                payoutDestination: telebirr:0911000000
+                refundDestination: telebirr:0922000000
+                claims:
+                  - {id: 0199e5c4-8888-7192-8dab-3f4a5b6c7d8e, reference: DE12ABC345, status: ACCEPTED, decision: funded}
+                payouts: []
+                history:
+                  - {seq: 1, action: CREATED, actor: user:0199e5c4-7b4f-7d52-8e3b-6c9f2a7b3d21, at: '2026-10-15T09:00:00Z'}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /admin/v1/escrows/{escrowId}/ledger:
+    get:
+      operationId: getEscrowLedger
+      tags: [escrows]
+      summary: The escrow's ledger entries, read-only
+      parameters:
+        - $ref: '#/components/parameters/EscrowId'
+      responses:
+        '200':
+          description: In posting order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LedgerEntries'
+              example:
+                items:
+                  - {at: '2026-10-15T09:20:00Z', kind: DEPOSIT_CONFIRMED, account: 'asset:provider:telebirr:main', side: DEBIT, amount: {minor: '500000', currency: ETB}}
+                  - {at: '2026-10-15T09:20:00Z', kind: DEPOSIT_CONFIRMED, account: 'liability:escrow:0199e5c4-6666-7f70-8b9c-1d2e3f4a5b6c:buyer', side: CREDIT, amount: {minor: '500000', currency: ETB}}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /admin/v1/audit:
+    get:
+      operationId: getAuditTrail
+      tags: [escrows]
+      summary: The audit trail of one entity, read-only
+      parameters:
+        - name: entityType
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z][a-z_]{0,49}$'
+          example: escrow
+        - name: entityId
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+          example: 0199e5c4-6666-7f70-8b9c-1d2e3f4a5b6c
+      responses:
+        '200':
+          description: Oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEvents'
+              example:
+                items:
+                  - {seq: 1, action: CREATED, actor: user:0199e5c4-7b4f-7d52-8e3b-6c9f2a7b3d21, at: '2026-10-15T09:00:00Z', after: '{"state":"DRAFT"}'}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/v1/approvals:
+    get:
+      operationId: listPendingApprovals
+      tags: [approvals]
+      summary: Requests waiting for a second operator
+      responses:
+        '200':
+          description: Oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalList'
+              example:
+                items:
+                  - &approvalExample
+                    id: 0199e5c4-bbbb-7c3d-8e4f-5a6b7c8d9e0f
+                    action: SET_FLAG
+                    payload: {key: payouts_paused, enabled: false}
+                    reason: Wallet reconciled after the operator check
+                    requestedBy: user:0199e5c4-9b10-7f22-8e33-1a2b3c4d5e6f
+                    requestedAt: '2026-10-15T10:00:00Z'
+                    status: PENDING
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: requestApproval
+      tags: [approvals]
+      summary: Ask a second operator to approve an action
+      description: |
+        Actions: `SET_FLAG` {key, enabled}, `SET_LIMIT` {name, value}, `PAYOUT_NOT_EXECUTED`, `ASSIGN_PAYOUT_DEVICE`
+        {wallet, deviceId}, `RELEASE_DEVICE`, `ABANDON_DEVICE_COMMAND`. The payload is checked now; the action runs only
+        when another operator approves.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalRequest'
+            example:
+              action: SET_FLAG
+              payload: {key: payouts_paused, enabled: false}
+              reason: Wallet reconciled after the operator check
+      responses:
+        '201':
+          $ref: '#/components/responses/Approval'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /admin/v1/approvals/{approvalId}/approve:
+    post:
+      operationId: approveApproval
+      tags: [approvals]
+      summary: Approve, and carry out the action
+      description: The approver must not be the requester.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ApprovalId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Decision'
+            example:
+              note: Checked the wallet history on the phone.
+      responses:
+        '200':
+          $ref: '#/components/responses/Approval'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+  /admin/v1/approvals/{approvalId}/reject:
+    post:
+      operationId: rejectApproval
+      tags: [approvals]
+      summary: Reject a request
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ApprovalId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Decision'
+            example:
+              note: The wallet is still short by 40 ETB.
+      responses:
+        '200':
+          $ref: '#/components/responses/Approval'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /admin/v1/approvals/{approvalId}/cancel:
+    post:
+      operationId: cancelApproval
+      tags: [approvals]
+      summary: The requester withdraws their request
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/ApprovalId'
+      responses:
+        '200':
+          $ref: '#/components/responses/Approval'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /admin/v1/controls:
+    get:
+      operationId: getControls
+      tags: [controls]
+      summary: Kill switches and limits
+      responses:
+        '200':
+          description: Every flag with its safe value, and every limit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Controls'
+              example:
+                flags:
+                  - {key: payouts_paused, enabled: false, safeValue: true}
+                  - {key: verify_et_enabled, enabled: false, safeValue: false}
+                limits:
+                  - {name: ESCROW_AMOUNT_MAX, value: {minor: '10000000', currency: ETB}}
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/v1/controls/flags/{key}/make-safe:
+    post:
+      operationId: makeFlagSafe
+      tags: [controls]
+      summary: Kill switch, moving a flag to its safe value at once
+      description: One operator may make things safer alone (e.g. pause payouts). Moving a flag back needs `SET_FLAG` approval.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+          example: payouts_paused
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+            example:
+              reason: The phone reports a payout we did not send.
+      responses:
+        '200':
+          $ref: '#/components/responses/Controls'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /admin/v1/alerts:
+    get:
+      operationId: listAlerts
+      tags: [controls]
+      summary: Open alerts
+      responses:
+        '200':
+          description: Newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertList'
+              example:
+                items:
+                  - &alertExample
+                    id: 0199e5c4-cccc-7d4e-8f5a-6b7c8d9e0f1a
+                    kind: UNALLOCATED_RECEIPT
+                    subject: DE12ABC345
+                    severity: WARNING
+                    message: 5000.00 ETB arrived in the wallet but fits no escrow
+                    raisedAt: '2026-10-15T09:20:00Z'
+                    occurrences: 1
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/v1/alerts/{alertId}/acknowledge:
+    post:
+      operationId: acknowledgeAlert
+      tags: [controls]
+      summary: Close an alert, with a note
+      description: Acknowledging never undoes what raised it; a pause still needs `SET_FLAG` approval.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: alertId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Decision'
+            example:
+              note: Matched to escrow 0199e5c4 by hand; refund requested.
+      responses:
+        '200':
+          description: Acknowledged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alert'
+              example: *alertExample
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /admin/v1/devices:
+    get:
+      operationId: listDevices
+      tags: [devices]
+      summary: The payment phones and their health
+      responses:
+        '200':
+          description: Every enrolled phone.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceList'
+              example:
+                items:
+                  - id: 0199e5c4-2222-7b3c-9d4e-5f6a7b8c9d0e
+                    label: Payout phone
+                    status: ACTIVE
+                    enrolledAt: '2026-10-01T08:00:00Z'
+                    lastAttestedAt: '2026-10-15T09:50:00Z'
+                    lastPollAt: '2026-10-15T10:01:12Z'
+                    ticketValid: true
+                    assignedWallet: main
+                    openCommand: false
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 components:
   securitySchemes:
     operatorToken:
@@ -65,7 +533,260 @@ components:
         maxLength: 255
         pattern: '^[\x21-\x7e]+$'
       example: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
+    EscrowId:
+      name: escrowId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: 0199e5c4-6666-7f70-8b9c-1d2e3f4a5b6c
+    ApprovalId:
+      name: approvalId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+      example: 0199e5c4-bbbb-7c3d-8e4f-5a6b7c8d9e0f
   schemas:
+    Money:
+      type: object
+      additionalProperties: false
+      required: [minor, currency]
+      properties:
+        minor:
+          type: string
+          pattern: '^-?[0-9]{1,18}$'
+          description: The amount in centimes, as a string of digits.
+        currency:
+          type: string
+          enum: [ETB]
+    PayoutList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [intentId, escrowId, kind, amount, provider, status]
+            properties:
+              intentId: {type: string, format: uuid}
+              escrowId: {type: string, format: uuid}
+              kind: {type: string, enum: [RELEASE, REFUND]}
+              amount: {$ref: '#/components/schemas/Money'}
+              provider: {type: string}
+              status: {type: string}
+              providerReference: {type: string}
+              submittedAt: {type: string, format: date-time}
+    EscrowSummary:
+      type: object
+      required: [escrowId, state, buyerId, sellerId, amount, deposit, description]
+      properties:
+        escrowId: {type: string, format: uuid}
+        state: {type: string}
+        buyerId: {type: string}
+        sellerId: {type: string}
+        amount: {$ref: '#/components/schemas/Money'}
+        deposit: {$ref: '#/components/schemas/Money'}
+        description: {type: string}
+    EscrowSummaryList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/EscrowSummary'
+    ReceiptList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [transactionId, wallet, amount, recordedBy, recordedAt]
+            properties:
+              transactionId: {type: string}
+              wallet: {type: string}
+              amount: {$ref: '#/components/schemas/Money'}
+              recordedBy: {type: string, enum: [DEVICE, REFERENCE]}
+              recordedAt: {type: string, format: date-time}
+    EscrowDetail:
+      type: object
+      required: [summary, claims, payouts, history]
+      properties:
+        summary:
+          $ref: '#/components/schemas/EscrowSummary'
+        payoutDestination: {type: string}
+        refundDestination: {type: string}
+        claims:
+          type: array
+          items:
+            type: object
+            required: [id, reference, status]
+            properties:
+              id: {type: string, format: uuid}
+              reference: {type: string}
+              status: {type: string}
+              decision: {type: string}
+        payouts:
+          type: array
+          items:
+            type: object
+            required: [intentId, kind, amount, status]
+            properties:
+              intentId: {type: string, format: uuid}
+              kind: {type: string}
+              amount: {$ref: '#/components/schemas/Money'}
+              status: {type: string}
+        history:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+    LedgerEntries:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [at, kind, account, side, amount]
+            properties:
+              at: {type: string, format: date-time}
+              kind: {type: string}
+              account: {type: string}
+              side: {type: string, enum: [DEBIT, CREDIT]}
+              amount: {$ref: '#/components/schemas/Money'}
+    AuditEvent:
+      type: object
+      required: [seq, action, actor, at]
+      properties:
+        seq: {type: integer, format: int64}
+        action: {type: string}
+        actor: {type: string}
+        at: {type: string, format: date-time}
+        before: {type: string, description: 'The state before, as recorded (JSON).'}
+        after: {type: string, description: 'The state after, as recorded (JSON).'}
+    AuditEvents:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+    ApprovalRequest:
+      type: object
+      additionalProperties: false
+      required: [action, payload, reason]
+      properties:
+        action: {type: string, pattern: '^[A-Z][A-Z_]*$'}
+        payload:
+          type: object
+          additionalProperties: true
+        reason: {type: string, minLength: 1, maxLength: 2000}
+    Approval:
+      type: object
+      required: [id, action, payload, reason, requestedBy, requestedAt, status]
+      properties:
+        id: {type: string, format: uuid}
+        action: {type: string}
+        payload:
+          type: object
+          additionalProperties: true
+        reason: {type: string}
+        requestedBy: {type: string}
+        requestedAt: {type: string, format: date-time}
+        status: {type: string, enum: [PENDING, APPROVED, REJECTED, CANCELLED]}
+        decidedBy: {type: string}
+        decidedAt: {type: string, format: date-time}
+        decisionNote: {type: string}
+    ApprovalList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Approval'
+    Decision:
+      type: object
+      additionalProperties: false
+      properties:
+        note: {type: string, maxLength: 2000}
+    Reason:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 2000}
+    Controls:
+      type: object
+      required: [flags, limits]
+      properties:
+        flags:
+          type: array
+          items:
+            type: object
+            required: [key, enabled, safeValue]
+            properties:
+              key: {type: string}
+              enabled: {type: boolean}
+              safeValue: {type: boolean}
+        limits:
+          type: array
+          items:
+            type: object
+            required: [name, value]
+            properties:
+              name: {type: string}
+              value: {$ref: '#/components/schemas/Money'}
+    Alert:
+      type: object
+      required: [id, kind, subject, severity, message, raisedAt, occurrences]
+      properties:
+        id: {type: string, format: uuid}
+        kind: {type: string}
+        subject: {type: string}
+        severity: {type: string, enum: [WARNING, CRITICAL]}
+        message: {type: string}
+        raisedAt: {type: string, format: date-time}
+        occurrences: {type: integer, format: int32}
+        acknowledgedBy: {type: string}
+        acknowledgedAt: {type: string, format: date-time}
+        note: {type: string}
+    AlertList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Alert'
+    DeviceList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, label, status, enrolledAt, ticketValid, openCommand]
+            properties:
+              id: {type: string, format: uuid}
+              label: {type: string}
+              status: {type: string, enum: [ACTIVE, QUARANTINED]}
+              quarantineReason: {type: string}
+              enrolledAt: {type: string, format: date-time}
+              lastAttestedAt: {type: string, format: date-time}
+              lastPollAt: {type: string, format: date-time}
+              ticketValid: {type: boolean}
+              assignedWallet: {type: string}
+              openCommand: {type: boolean}
     Operator:
       type: object
       additionalProperties: false
@@ -98,6 +819,92 @@ components:
         detail:
           type: string
   responses:
+    EscrowSummaries:
+      description: Oldest first.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/EscrowSummaryList'
+          example:
+            items:
+              - escrowId: 0199e5c4-6666-7f70-8b9c-1d2e3f4a5b6c
+                state: DISPUTED
+                buyerId: user:0199e5c4-7a3e-7c41-9d2a-5b8f1e6a2c10
+                sellerId: user:0199e5c4-7b4f-7d52-8e3b-6c9f2a7b3d21
+                amount: {minor: '500000', currency: ETB}
+                deposit: {minor: '500000', currency: ETB}
+                description: Used Samsung A54, 128 GB, boxed
+    Approval:
+      description: The approval request.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Approval'
+          example:
+            id: 0199e5c4-bbbb-7c3d-8e4f-5a6b7c8d9e0f
+            action: SET_FLAG
+            payload: {key: payouts_paused, enabled: false}
+            reason: Wallet reconciled after the operator check
+            requestedBy: user:0199e5c4-9b10-7f22-8e33-1a2b3c4d5e6f
+            requestedAt: '2026-10-15T10:00:00Z'
+            status: APPROVED
+            decidedBy: user:0199e5c4-9c21-7033-8f44-2b3c4d5e6f70
+            decidedAt: '2026-10-15T10:05:00Z'
+    Controls:
+      description: The controls after the change.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Controls'
+          example:
+            flags:
+              - {key: payouts_paused, enabled: true, safeValue: true}
+            limits:
+              - {name: ESCROW_AMOUNT_MAX, value: {minor: '10000000', currency: ETB}}
+    BadRequest:
+      description: The body is not what this operation takes (`malformed`), or a header is missing or invalid.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:malformed
+            title: malformed
+            status: 400
+            detail: The request body is not what this operation takes.
+    NotFound:
+      description: No such thing.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:not-found
+            title: not found
+            status: 404
+            detail: No such approval.
+    Conflict:
+      description: Not possible now, e.g. approving your own request (`same-operator`) or deciding twice (`already-decided`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:same-operator
+            title: same operator
+            status: 409
+            detail: A second operator must approve this.
+    Unprocessable:
+      description: 'Understood but refused (`invalid-approval`: unknown action or a payload it does not take).'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:invalid-approval
+            title: invalid approval
+            status: 422
+            detail: SET_FLAG needs a known key and a boolean enabled.
     Unauthenticated:
       description: |
         No valid access token (`unauthenticated`), or an operator token without a second factor (`mfa-required`, with
@@ -125,7 +932,9 @@ components:
                 status: 401
                 detail: Sign in again with your second factor.
     Forbidden:
-      description: The token is valid but does not allow this request (not an operator, or not from the back-office).
+      description: |
+        The token is valid but does not allow this request (`forbidden`: not an operator, or not from the
+        back-office), or the request did not come through Cloudflare Access (`access-required`).
       content:
         application/problem+json:
           schema:

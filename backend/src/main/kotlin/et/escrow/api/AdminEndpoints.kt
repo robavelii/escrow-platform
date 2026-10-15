@@ -1,0 +1,332 @@
+package et.escrow.api
+
+import et.escrow.api.contract.admin.ApprovalsApi
+import et.escrow.api.contract.admin.ControlsApi
+import et.escrow.api.contract.admin.DevicesApi
+import et.escrow.api.contract.admin.QueuesApi
+import et.escrow.api.contract.admin.model.Alert
+import et.escrow.api.contract.admin.model.AlertList
+import et.escrow.api.contract.admin.model.Approval
+import et.escrow.api.contract.admin.model.ApprovalList
+import et.escrow.api.contract.admin.model.ApprovalRequest
+import et.escrow.api.contract.admin.model.AuditEvent
+import et.escrow.api.contract.admin.model.AuditEvents
+import et.escrow.api.contract.admin.model.Controls
+import et.escrow.api.contract.admin.model.ControlsFlagsInner
+import et.escrow.api.contract.admin.model.ControlsLimitsInner
+import et.escrow.api.contract.admin.model.Decision
+import et.escrow.api.contract.admin.model.DeviceList
+import et.escrow.api.contract.admin.model.DeviceListItemsInner
+import et.escrow.api.contract.admin.model.EscrowDetail
+import et.escrow.api.contract.admin.model.EscrowDetailClaimsInner
+import et.escrow.api.contract.admin.model.EscrowDetailPayoutsInner
+import et.escrow.api.contract.admin.model.EscrowSummary
+import et.escrow.api.contract.admin.model.EscrowSummaryList
+import et.escrow.api.contract.admin.model.LedgerEntries
+import et.escrow.api.contract.admin.model.LedgerEntriesItemsInner
+import et.escrow.api.contract.admin.model.PayoutList
+import et.escrow.api.contract.admin.model.PayoutListItemsInner
+import et.escrow.api.contract.admin.model.Reason
+import et.escrow.api.contract.admin.model.ReceiptList
+import et.escrow.api.contract.admin.model.ReceiptListItemsInner
+import et.escrow.audit.AuditTrail
+import et.escrow.escrow.EscrowService
+import et.escrow.escrow.EscrowView
+import et.escrow.identity.CurrentUsers
+import et.escrow.ops.Alerts
+import et.escrow.ops.Approvals
+import et.escrow.ops.Limit
+import et.escrow.ops.Limits
+import et.escrow.ops.SystemFlag
+import et.escrow.ops.SystemFlags
+import et.escrow.payments.DepositClaims
+import et.escrow.payments.PaymentIntents
+import org.springframework.http.HttpStatus
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.RestController
+import java.util.UUID
+import et.escrow.api.contract.admin.EscrowsApi as AdminEscrowsApi
+import et.escrow.api.contract.admin.model.Money as ApiMoney
+import et.escrow.audit.AuditEvent as DomainAuditEvent
+import et.escrow.ops.Alert as DomainAlert
+import et.escrow.ops.Approval as DomainApproval
+import et.escrow.shared.Money as DomainMoney
+
+/**
+ * admin-api v1 (roadmap 4.4, part 1): the operator console's queues, one escrow in full with its ledger and audit
+ * trail (read-only), maker-checker approvals, the kill switch, alerts and device health. Every write goes through a
+ * domain service that records it in the audit trail under the operator's id.
+ */
+@RestController
+class AdminEndpoints(
+    private val users: CurrentUsers,
+    private val reads: AdminReads,
+    private val escrows: EscrowService,
+    private val claims: DepositClaims,
+    private val intents: PaymentIntents,
+    private val audit: AuditTrail,
+    private val approvals: Approvals,
+    private val flags: SystemFlags,
+    private val limits: Limits,
+    private val alerts: Alerts,
+) : QueuesApi,
+    AdminEscrowsApi,
+    ApprovalsApi,
+    ControlsApi,
+    DevicesApi {
+    // Queues -----------------------------------------------------------------------------------------------------------
+
+    override fun listUnknownPayouts(): ResponseEntity<PayoutList> =
+        ResponseEntity.ok(
+            PayoutList(
+                reads.unknownPayouts().map {
+                    PayoutListItemsInner(
+                        it.intentId,
+                        it.escrowId,
+                        PayoutListItemsInner.Kind.valueOf(it.kind),
+                        money(it.amount),
+                        it.provider,
+                        it.status,
+                        it.providerReference,
+                        it.submittedAt,
+                    )
+                },
+            ),
+        )
+
+    override fun listDepositReview(): ResponseEntity<EscrowSummaryList> = summaries("DEPOSIT_REVIEW")
+
+    override fun listDisputes(): ResponseEntity<EscrowSummaryList> = summaries("DISPUTED")
+
+    override fun listUnallocatedReceipts(): ResponseEntity<ReceiptList> =
+        ResponseEntity.ok(
+            ReceiptList(
+                reads.unallocatedReceipts().map {
+                    ReceiptListItemsInner(
+                        it.transactionId,
+                        it.wallet,
+                        money(it.amount),
+                        ReceiptListItemsInner.RecordedBy.valueOf(it.recordedBy),
+                        it.recordedAt,
+                    )
+                },
+            ),
+        )
+
+    // Escrows, ledger and audit (read-only) ------------------------------------------------------------------------------
+
+    override fun getEscrowDetail(escrowId: UUID): ResponseEntity<EscrowDetail> {
+        val escrow = escrows.find(escrowId)
+        return ResponseEntity.ok(
+            EscrowDetail(
+                summary = summary(escrow),
+                claims =
+                    claims.forEscrow(escrowId).map {
+                        EscrowDetailClaimsInner(it.id, it.reference, it.status.name, it.decision)
+                    },
+                payouts =
+                    intents.forEscrow(escrowId).map {
+                        EscrowDetailPayoutsInner(it.id, it.kind.name, money(it.amount), it.status.name)
+                    },
+                history = audit.history(EscrowService.ENTITY, escrowId.toString()).map(::event),
+                payoutDestination = escrow.payoutDestination,
+                refundDestination = escrow.refundDestination,
+            ),
+        )
+    }
+
+    override fun getEscrowLedger(escrowId: UUID): ResponseEntity<LedgerEntries> {
+        escrows.find(escrowId)
+        return ResponseEntity.ok(
+            LedgerEntries(
+                reads.ledger(escrowId).map {
+                    LedgerEntriesItemsInner(it.at, it.kind, it.account, LedgerEntriesItemsInner.Side.valueOf(it.side), money(it.amount))
+                },
+            ),
+        )
+    }
+
+    override fun getAuditTrail(
+        entityType: String,
+        entityId: String,
+    ): ResponseEntity<AuditEvents> = ResponseEntity.ok(AuditEvents(audit.history(entityType, entityId).map(::event)))
+
+    // Approvals (maker-checker) ------------------------------------------------------------------------------------------
+
+    override fun listPendingApprovals(): ResponseEntity<ApprovalList> = ResponseEntity.ok(ApprovalList(approvals.pending().map(::approval)))
+
+    override fun requestApproval(
+        idempotencyKey: String,
+        approvalRequest: ApprovalRequest,
+    ): ResponseEntity<Approval> {
+        val operator = users.current()
+        val requested =
+            invalidApproval {
+                approvals.request(
+                    approvalRequest.action,
+                    approvalRequest.payload,
+                    approvalRequest.reason.trim(),
+                    operator.actor,
+                )
+            }
+        return ResponseEntity.status(HttpStatus.CREATED).body(approval(requested))
+    }
+
+    override fun approveApproval(
+        idempotencyKey: String,
+        approvalId: UUID,
+        decision: Decision?,
+    ): ResponseEntity<Approval> =
+        ResponseEntity.ok(
+            approval(
+                invalidApproval {
+                    approvals.approve(approvalId, users.current().actor, decision?.note)
+                },
+            ),
+        )
+
+    override fun rejectApproval(
+        idempotencyKey: String,
+        approvalId: UUID,
+        decision: Decision,
+    ): ResponseEntity<Approval> {
+        val note =
+            decision.note?.takeIf { it.isNotBlank() } ?: throw ApiProblem(HttpStatus.BAD_REQUEST, "malformed", "A rejection needs a note.")
+        return ResponseEntity.ok(approval(approvals.reject(approvalId, users.current().actor, note)))
+    }
+
+    override fun cancelApproval(
+        idempotencyKey: String,
+        approvalId: UUID,
+    ): ResponseEntity<Approval> = ResponseEntity.ok(approval(approvals.cancel(approvalId, users.current().actor)))
+
+    // Controls -------------------------------------------------------------------------------------------------------
+
+    override fun getControls(): ResponseEntity<Controls> = ResponseEntity.ok(controls())
+
+    /** The kill switch: one operator makes things safer alone. Lifting it again is SET_FLAG maker-checker. */
+    override fun makeFlagSafe(
+        idempotencyKey: String,
+        key: String,
+        reason: Reason,
+    ): ResponseEntity<Controls> {
+        val flag =
+            SystemFlag.entries.firstOrNull { it.key == key } ?: throw ApiProblem(HttpStatus.NOT_FOUND, "not-found", "No such flag.")
+        flags.makeSafe(flag, users.current().actor, reason.reason.trim())
+        return ResponseEntity.ok(controls())
+    }
+
+    override fun listAlerts(): ResponseEntity<AlertList> =
+        ResponseEntity.ok(
+            AlertList(
+                alerts
+                    .open()
+                    .sortedByDescending {
+                        it.raisedAt
+                    }.map(::alert),
+            ),
+        )
+
+    override fun acknowledgeAlert(
+        idempotencyKey: String,
+        alertId: UUID,
+        decision: Decision,
+    ): ResponseEntity<Alert> {
+        val note =
+            decision.note?.takeIf { it.isNotBlank() }
+                ?: throw ApiProblem(HttpStatus.BAD_REQUEST, "malformed", "Acknowledging needs a note.")
+        if (alerts.find(alertId).acknowledgedAt != null) {
+            throw ApiProblem(HttpStatus.CONFLICT, "already-decided", "The alert is already acknowledged.")
+        }
+        return ResponseEntity.ok(alert(alerts.acknowledge(alertId, users.current().actor, note)))
+    }
+
+    // Devices ----------------------------------------------------------------------------------------------------------
+
+    override fun listDevices(): ResponseEntity<DeviceList> =
+        ResponseEntity.ok(
+            DeviceList(
+                reads.devices().map {
+                    DeviceListItemsInner(
+                        id = it.id,
+                        label = it.label,
+                        status = DeviceListItemsInner.Status.valueOf(it.status),
+                        enrolledAt = it.enrolledAt,
+                        ticketValid = it.ticketValid,
+                        openCommand = it.openCommand,
+                        quarantineReason = it.quarantineReason,
+                        lastAttestedAt = it.lastAttestedAt,
+                        lastPollAt = it.lastPollAt,
+                        assignedWallet = it.assignedWallet,
+                    )
+                },
+            ),
+        )
+
+    /** A payload the action does not take: handlers check it with `require` and the approval's typed getters. */
+    private fun <T> invalidApproval(call: () -> T): T =
+        try {
+            call()
+        } catch (e: IllegalArgumentException) {
+            throw ApiProblem(HttpStatus.UNPROCESSABLE_CONTENT, "invalid-approval", e.message ?: "The payload does not fit the action.")
+        }
+
+    // Mapping ----------------------------------------------------------------------------------------------------------
+
+    private fun summaries(state: String) =
+        ResponseEntity.ok(
+            EscrowSummaryList(
+                reads.escrowsIn(state).map { summary(escrows.find(it)) },
+            ),
+        )
+
+    private fun summary(escrow: EscrowView) =
+        EscrowSummary(
+            escrow.id,
+            escrow.state.name,
+            escrow.buyerId,
+            escrow.sellerId,
+            money(escrow.amount),
+            money(escrow.settlement.deposit),
+            escrow.description,
+        )
+
+    private fun controls() =
+        Controls(
+            flags = SystemFlag.entries.map { ControlsFlagsInner(it.key, flags.isOn(it), it.safeValue) },
+            limits = Limit.entries.map { ControlsLimitsInner(it.name, money(limits.get(it))) },
+        )
+
+    private fun event(event: DomainAuditEvent) =
+        AuditEvent(event.seq, event.action, event.actor, event.occurredAt, event.beforeState, event.afterState)
+
+    private fun approval(approval: DomainApproval) =
+        Approval(
+            id = approval.id,
+            action = approval.action,
+            payload = approval.payload.filterValues { it != null }.mapValues { it.value!! },
+            reason = approval.reason,
+            requestedBy = approval.requestedBy,
+            requestedAt = approval.requestedAt,
+            status = Approval.Status.valueOf(approval.status.name),
+            decidedBy = approval.decidedBy,
+            decidedAt = approval.decidedAt,
+            decisionNote = approval.decisionNote,
+        )
+
+    private fun alert(alert: DomainAlert) =
+        Alert(
+            id = alert.id,
+            kind = alert.kind,
+            subject = alert.subject,
+            severity = Alert.Severity.valueOf(alert.severity.name),
+            message = alert.message,
+            raisedAt = alert.raisedAt,
+            occurrences = alert.occurrences,
+            acknowledgedBy = alert.acknowledgedBy,
+            acknowledgedAt = alert.acknowledgedAt,
+            note = alert.note,
+        )
+
+    private fun money(money: DomainMoney) = ApiMoney(money.centimes.toString(), ApiMoney.Currency.ETB)
+}

@@ -24,3 +24,8 @@ springdoc:
 
 identity:
   issuer-uri: http://localhost:8180/realms/escrow
+
+# Locally there is no Cloudflare Access in front of admin-api. Never set this anywhere else.
+admin:
+  cloudflare-access:
+    required: false

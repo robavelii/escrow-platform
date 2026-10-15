@@ -187,6 +187,16 @@ How it is used:
 
 ---
 
+**As built (3.7).**
+
+- **When it applies.** The check is mandatory whenever a Verify.ET key is configured (`DeviceGateway.verifyPayouts`). Without a key, which is the prototype until 2.7, the debit SMS alone corroborates, as before.
+- **Hand-off.** `DeviceGateway` hands the matched debit SMS to `PayoutVerifications` as a `PENDING` check in `payout_verifications`. The payout waits, and becomes `UNKNOWN` after the result deadline. Neither the SMS nor the phone's own `SUCCEEDED` pays anything on its own.
+- **`VERIFIED`.** Telebirr's receipt matches the transaction, the exact amount, the locked destination (on visible digits), our wallet's name as sender, and a time after the payout started. The payout is then SUCCEEDED and its fee is booked from the SMS.
+- **`MISMATCH`.** Any of those fields contradicts the payout. This is a contradiction: payouts are paused, the phone is quarantined, a critical alert is raised, and the payout stays `UNKNOWN`. If the receipt doesn't show enough of the receiver's number to tell, the result is also `MISMATCH`, with a warning instead.
+- **`NOT_FOUND`.** There is still no receipt after 30 minutes of re-checks every 2 minutes. A critical alert is raised and the payout stays `UNKNOWN`. A missing receipt never makes it `FAILED`, and nothing is dialled again.
+- **Verify.ET down or switched off.** The check retries with backoff, and raises a warning after 30 minutes.
+- **Late SMS.** A late debit SMS for an `UNKNOWN` payout goes through the same check, and the resolver then settles the payout.
+
 ## 6. Verify Checkout: optional, later
 
 Verify Checkout replaces our own "paste the transaction number" screen with their hosted page. **We recommend starting with the Verify.ET API instead:**

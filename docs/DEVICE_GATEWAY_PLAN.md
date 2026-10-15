@@ -88,7 +88,7 @@ Safeguards:
 - **Unique amount.** `DeviceDeposits.instructions` gives a waiting escrow its deposit **less** 1–99 centimes, unique among the wallet's unreleased amounts and not reused for 7 days after release, so a late payment for an old escrow never fits a new one. The platform absorbs the centimes (`expense:deposit_matching:telebirr:{wallet}`); the buyer never pays more than agreed. The buyer's number is the escrow's Telebirr refund destination; without one the device path is refused and the buyer pays by reference.
 - **Balance delta.** A credit SMS counts only when the same device's `*127#` checks just before and just after it (by when they reached the backend) show a rise of at least the sum of **every** credit SMS that device reported between them. A spoofed SMS adds to the sum but not to the balance, so nothing in that window funds automatically. Payouts in the window lower the delta, which can only send a genuine credit to review. The windows are consecutive checks, so one rise never confirms credits in two windows. SMS-stated balances never count.
 - **Recorded once.** Both paths claim the Telebirr transaction in `telebirr_receipts` before posting. Confirmed money that fits no escrow is posted Dr cash / Cr `liability:unallocated_receipts:telebirr:{wallet}` and alerted; the escrow it was probably for (the unique amount's, or the only waiting one from that sender) goes to `DEPOSIT_REVIEW`. If the buyer also submitted the reference, the claim allocates it instead (Dr unallocated / Cr buyer-held): a verified reference plus the balance delta funds at any amount and despite a verify-only pause. A capped or paused claim waits up to 10 minutes for that before review.
-- **Residual risk.** A spoofed SMS in the same window as a real credit whose own SMS was lost can take that credit's money; the real credit then shows up unconfirmed and goes to an operator. Bounded by the window (≤ 30 minutes), the sender check and the per-escrow limit. Verify.ET on the device path (3.7) closes it.
+- **Residual risk.** A spoofed SMS in the same window as a real credit whose own SMS was lost can take that credit's money; the real credit then shows up unconfirmed and goes to an operator. Bounded by the window (≤ 30 minutes), the sender check and the per-escrow limit. Checking device credits through Verify.ET, as payouts are since 3.7, would close it; not built yet.
 
 ---
 
@@ -124,7 +124,7 @@ Backend (payout worker)                          Device
 | USSD rejected the request *before the PIN was submitted* (bad number, low balance) | **FAILED**, safe to retry |
 | PIN submitted, then timeout, dropped session, crash, reboot, or no SMS and an unclear balance | **UNKNOWN** |
 | A USSD "success" screen with no SMS or balance confirmation | Pending only. Keep collecting evidence; this alone is never treated as success. |
-| The debit-SMS transaction ID is verified through Verify.ET (amount, receiver = payout destination) | Independent corroboration of SUCCEEDED, from the provider's receipt rather than the phone. See [`VERIFY_ET_PLAN.md`](VERIFY_ET_PLAN.md) §5. |
+| The debit-SMS transaction ID is verified through Verify.ET (amount, receiver = payout destination) | Independent corroboration of SUCCEEDED, from the provider's receipt rather than the phone. **Required** whenever a Verify.ET key is configured (3.7); a contradicting receipt pauses payouts and quarantines the phone. See [`VERIFY_ET_PLAN.md`](VERIFY_ET_PLAN.md) §5. |
 
 ### UNKNOWN resolver
 

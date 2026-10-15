@@ -8,6 +8,7 @@ on:
       - "apps/ussd-manager/menu-scripts/**"
       - "infra/staging/**"
       - "infra/keycloak/**"
+      - "api/openapi/**"
       - ".github/workflows/backend.yml"
   push:
     branches: [main]
@@ -17,6 +18,7 @@ on:
       - "apps/ussd-manager/menu-scripts/**"
       - "infra/staging/**"
       - "infra/keycloak/**"
+      - "api/openapi/**"
       - ".github/workflows/backend.yml"
 
 permissions:

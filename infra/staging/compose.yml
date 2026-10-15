@@ -31,6 +31,7 @@ services:
         required: false
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/escrow
+      SPRING_PROFILES_ACTIVE: staging
       SPRING_DATASOURCE_USERNAME: escrow_migrator
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?set in /opt/escrow/.env}
       # Staging never moves real money.

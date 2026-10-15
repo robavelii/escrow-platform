@@ -1,0 +1,78 @@
+name: API contracts
+
+on:
+  pull_request:
+    paths:
+      - "api/openapi/**"
+      - ".github/workflows/api.yml"
+  push:
+    branches: [main]
+    paths:
+      - "api/openapi/**"
+      - ".github/workflows/api.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: api-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  contracts:
+    name: Lint, breaking changes, reference docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+
+      # Recommended rules plus the project's (api/openapi/escrow-rules.js): operationIds, summaries, security, a 4xx
+      # for every operation, RFC 9457 problems, examples on every body, Idempotency-Key on mutating core/admin calls.
+      - name: Lint
+        run: npx --yes @redocly/cli@2.55.0 lint --config api/openapi/redocly.yaml
+
+      # A breaking change against main fails the PR unless the spec's major version changes with it.
+      - name: Breaking changes against main
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mkdir -p /tmp/base
+          status=0
+          for spec in core-api admin-api device-api; do
+            if ! git show "$BASE:api/openapi/$spec.yaml" > "/tmp/base/$spec.yaml" 2>/dev/null; then
+              echo "$spec: new on this branch, nothing to compare"
+              continue
+            fi
+            base_major=$(grep -m1 -E '^  version:' "/tmp/base/$spec.yaml" | sed -E 's/.*version: *"?([0-9]+).*/\1/')
+            head_major=$(grep -m1 -E '^  version:' "api/openapi/$spec.yaml" | sed -E 's/.*version: *"?([0-9]+).*/\1/')
+            if [ "$base_major" != "$head_major" ]; then
+              echo "$spec: major version $base_major -> $head_major, breaking changes allowed"
+              continue
+            fi
+            echo "::group::$spec"
+            docker run --rm -v /tmp/base:/base:ro -v "$PWD/api/openapi:/head:ro" tufin/oasdiff:v1.32.1 \
+              breaking "/base/$spec.yaml" "/head/$spec.yaml" --fail-on ERR || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+
+      # Static reference docs for partner hand-off (IMPLEMENTATION_PLAN §4.4). The admin spec is never published.
+      - name: Reference docs
+        run: |
+          mkdir -p build/api-docs
+          for spec in core-api device-api; do
+            npx --yes @redocly/cli@2.55.0 build-docs "api/openapi/$spec.yaml" -o "build/api-docs/$spec.html"
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: api-reference-docs
+          path: build/api-docs/
+          retention-days: 30

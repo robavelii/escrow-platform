@@ -45,7 +45,7 @@ dependencies {
     implementation("tools.jackson.module:jackson-module-kotlin")
     implementation("io.github.resilience4j:resilience4j-circuitbreaker:2.3.0")
     implementation("io.github.resilience4j:resilience4j-ratelimiter:2.3.0")
-    implementation("org.bouncycastle:bcpkix-jdk18on:1.81")
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.86")
     runtimeOnly("org.postgresql:postgresql")
 
     testImplementation("org.springframework.boot:spring-boot-starter-test")

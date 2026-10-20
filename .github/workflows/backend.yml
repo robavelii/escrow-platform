@@ -9,6 +9,7 @@ on:
       - "infra/staging/**"
       - "infra/keycloak/**"
       - "api/openapi/**"
+      - "drills/**"
       - ".github/workflows/backend.yml"
   push:
     branches: [main]
@@ -19,6 +20,7 @@ on:
       - "infra/staging/**"
       - "infra/keycloak/**"
       - "api/openapi/**"
+      - "drills/**"
       - ".github/workflows/backend.yml"
 
 permissions:
@@ -33,7 +35,7 @@ jobs:
   build:
     name: Build and test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: backend
@@ -54,6 +56,10 @@ jobs:
       - name: Build
         run: ./gradlew build --no-daemon
 
+      # Kills the boot jar mid-payout and restores a dump of what it left (drills/README.md).
+      - name: Recovery drills
+        run: ./gradlew drill --no-daemon
+
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v7
@@ -62,6 +68,7 @@ jobs:
           path: |
             backend/build/reports/tests/
             backend/build/test-results/
+            backend/build/libs/drill-*.log
           retention-days: 7
 
       - name: Keep the boot jar for the deploy job

@@ -82,7 +82,7 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 | # | PR | Acceptance criteria | Status |
 |---|---|---|---|
 | 5.1 | `ci: staging deployment` | Containers, IaC, and Postgres with a standby | ⬜ |
-| 5.2 | `test: load, chaos and recovery drills` | k6 meets the targets. Primary failover, worker kill mid-payout, and a restore drill all pass. | ⬜ |
+| 5.2 | `test: load, chaos and recovery drills` | k6 meets the targets. Primary failover, worker kill mid-payout, and a restore drill all pass. | 🔨 in two parts: (1) `verify.sql`, worker kill mid-payout and logical restore in CI, the k6 harness, in review; (2) k6 against the targets, primary failover and PITR on staging ⛔ needs 5.1 |
 | 5.3 | `docs: demo script and runbooks` | The demo runs end to end, including the airplane-mode `UNKNOWN` safety demo | 🔨 docs/DEMO.md and docs/RUNBOOKS.md in review; the rehearsal on staging with the payment phone ⛔ needs 5.1 |
 
 ## Phase 6: Native mobile apps (after the demo)

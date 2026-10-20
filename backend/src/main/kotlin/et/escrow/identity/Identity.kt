@@ -56,7 +56,10 @@ class Users(
     private val ids: Ids,
     private val audit: AuditTrail,
 ) {
-    /** The user for this verified token, created on first sight. */
+    /**
+     * The user for this verified token, created on first sight. Every authenticated request comes through here, so the
+     * common case, a user we already know, is one indexed read; only a first sight writes.
+     */
     @Transactional
     fun current(
         jwt: Jwt,
@@ -64,6 +67,27 @@ class Users(
     ): CurrentUser {
         val issuer = jwt.issuer?.toString() ?: throw IllegalArgumentException("the token has no issuer")
         val subject = jwt.subject ?: throw IllegalArgumentException("the token has no subject")
+        val userId = find(issuer, subject) ?: register(issuer, subject)
+        return CurrentUser(userId, tokens.roles(jwt), tokens.hasMfa(jwt))
+    }
+
+    private fun find(
+        issuer: String,
+        subject: String,
+    ): UUID? =
+        jdbc
+            .sql("SELECT id FROM users WHERE issuer = :issuer AND subject = :subject")
+            .param("issuer", issuer)
+            .param("subject", subject)
+            .query(UUID::class.java)
+            .optional()
+            .orElse(null)
+
+    /** Creates the user; a concurrent first request for the same person wins and both get its id. */
+    private fun register(
+        issuer: String,
+        subject: String,
+    ): UUID {
         val id = ids.next()
         val created =
             jdbc
@@ -72,19 +96,9 @@ class Users(
                 .param("issuer", issuer)
                 .param("subject", subject)
                 .update() == 1
-        val userId =
-            if (created) {
-                audit.record(ENTITY, id.toString(), "user:$id", "REGISTERED")
-                id
-            } else {
-                jdbc
-                    .sql("SELECT id FROM users WHERE issuer = :issuer AND subject = :subject")
-                    .param("issuer", issuer)
-                    .param("subject", subject)
-                    .query(UUID::class.java)
-                    .single()
-            }
-        return CurrentUser(userId, tokens.roles(jwt), tokens.hasMfa(jwt))
+        if (!created) return find(issuer, subject)!!
+        audit.record(ENTITY, id.toString(), "user:$id", "REGISTERED")
+        return id
     }
 
     companion object {

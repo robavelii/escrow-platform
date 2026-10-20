@@ -10,7 +10,7 @@ import { Callback, Login } from "./pages/auth";
 import { Alerts, Controls } from "./pages/controls";
 import { Devices } from "./pages/devices";
 import { EscrowPage } from "./pages/escrow";
-import { DepositReview, Disputes, UnallocatedReceipts, UnknownPayouts } from "./pages/queues";
+import { DepositReview, Disputes, Returns, UnallocatedReceipts, UnknownPayouts } from "./pages/queues";
 import { VerifyEt } from "./pages/verify";
 
 /** The menu. Refine resources only name pages here: data goes through the typed admin-api client, not a data provider. */
@@ -19,6 +19,7 @@ const resources = [
   { name: "deposit-review", list: "/queues/deposit-review", meta: { label: "Deposit review", icon: <InboxOutlined /> } },
   { name: "disputes", list: "/queues/disputes", meta: { label: "Disputes", icon: <InboxOutlined /> } },
   { name: "unallocated-receipts", list: "/queues/unallocated-receipts", meta: { label: "Unallocated receipts", icon: <InboxOutlined /> } },
+  { name: "returns", list: "/queues/returns", meta: { label: "Returns", icon: <InboxOutlined /> } },
   { name: "escrows", show: "/escrows/:escrowId", meta: { hide: true } },
   { name: "approvals", list: "/approvals", meta: { label: "Approvals", icon: <AuditOutlined /> } },
   { name: "controls", list: "/controls", meta: { label: "Controls", icon: <ControlOutlined /> } },
@@ -54,6 +55,7 @@ export function App() {
                 <Route path="/queues/deposit-review" element={<DepositReview />} />
                 <Route path="/queues/disputes" element={<Disputes />} />
                 <Route path="/queues/unallocated-receipts" element={<UnallocatedReceipts />} />
+                <Route path="/queues/returns" element={<Returns />} />
                 <Route path="/escrows/:escrowId" element={<EscrowPage />} />
                 <Route path="/approvals" element={<Approvals />} />
                 <Route path="/controls" element={<Controls />} />

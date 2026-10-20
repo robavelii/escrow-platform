@@ -23,7 +23,8 @@ value class PayoutDestination(
     }
 }
 
-enum class PayoutKind { RELEASE, REFUND }
+/** RELEASE and REFUND pay out an escrow; RETURN sends an unallocated receipt back to its payer. */
+enum class PayoutKind { RELEASE, REFUND, RETURN }
 
 enum class IntentStatus(
     val terminal: Boolean = false,
@@ -67,20 +68,27 @@ object IntentTransitions {
 }
 
 data class NewPayout(
-    val escrowId: UUID,
+    val escrowId: UUID?,
     val kind: PayoutKind,
     val amount: Money,
     val provider: String,
     val destination: PayoutDestination,
+    /** The receipt a RETURN sends back; null for an escrow's payout. */
+    val receiptTransactionId: String? = null,
 ) {
     init {
         require(amount.isPositive) { "payout amount must be positive" }
+        require((kind == PayoutKind.RETURN) == (escrowId == null && receiptTransactionId != null)) {
+            "a RETURN pays out a receipt, any other payout an escrow"
+        }
+        require(escrowId == null || receiptTransactionId == null) { "a payout is for an escrow or a receipt, not both" }
     }
 }
 
 data class PaymentIntent(
     val id: UUID,
-    val escrowId: UUID,
+    /** The escrow paid out; null for a RETURN. */
+    val escrowId: UUID?,
     val kind: PayoutKind,
     val amount: Money,
     val provider: String,
@@ -91,6 +99,8 @@ data class PaymentIntent(
     val createdAt: Instant,
     val submittedAt: Instant?,
     val completedAt: Instant?,
+    /** The receipt a RETURN sends back; null for an escrow's payout. */
+    val receiptTransactionId: String? = null,
 ) {
     fun toRequest() = PayoutRequest(id, amount, destination)
 }
@@ -120,9 +130,9 @@ class IllegalIntentTransitionException(
 ) : PaymentException("payment intent $intentId cannot move from $from to $to")
 
 class PayoutConflictException(
-    escrowId: UUID,
+    owner: Any,
     kind: PayoutKind,
-) : PaymentException("escrow $escrowId already has a live ${kind.name.lowercase()} payout with different terms")
+) : PaymentException("$owner already has a live ${kind.name.lowercase()} payout with different terms")
 
 class ProviderReferenceConflictException(
     intentId: UUID,

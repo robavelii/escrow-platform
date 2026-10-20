@@ -70,7 +70,9 @@ paths:
       operationId: listUnknownPayouts
       tags: [queues]
       summary: Payouts whose outcome is unknown
-      description: Never paid again without evidence; resolving one is maker-checker (`PAYOUT_NOT_EXECUTED`).
+      description: |
+        Escrow payouts only; returns of unallocated receipts are listed under `/admin/v1/queues/returns`. Never paid
+        again without evidence; resolving one is maker-checker (`PAYOUT_NOT_EXECUTED`).
       responses:
         '200':
           description: Oldest first.
@@ -135,6 +137,36 @@ paths:
                     amount: {minor: '500000', currency: ETB}
                     recordedBy: DEVICE
                     recordedAt: '2026-10-15T09:20:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /admin/v1/queues/returns:
+    get:
+      operationId: listReturns
+      tags: [queues]
+      summary: Unallocated receipts being returned to their payer, or returned
+      description: |
+        Returns approved with `RETURN_RECEIPT`, newest first. An `UNKNOWN` one is settled like any `UNKNOWN` payout
+        (`PAYOUT_EXECUTED`, `PAYOUT_NOT_EXECUTED`); a `FAILED` one put its receipt back in the unallocated queue.
+      responses:
+        '200':
+          description: Newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReturnList'
+              example:
+                items:
+                  - intentId: 0199e5c4-9999-7a1b-8c2d-3e4f5a6b7c8d
+                    transactionId: DE12ABC345
+                    amount: {minor: '400000', currency: ETB}
+                    destination: 09******78
+                    provider: telebirr:main
+                    status: SUCCEEDED
+                    providerReference: DE13XYZ789
+                    createdAt: '2026-10-15T09:30:00Z'
+                    submittedAt: '2026-10-15T09:31:00Z'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -318,6 +350,9 @@ paths:
         - `PAYOUT_NOT_EXECUTED` {intentId, evidence}: an `UNKNOWN` payout was not made; the escrow can be paid again.
         - `ALLOCATE_RECEIPT` {transactionId, escrowId}: an unallocated receipt funds a waiting escrow. It must be the
           deposit, or the unique device amount that escrow was given.
+        - `RETURN_RECEIPT` {transactionId, destination, evidence}: an unallocated receipt is paid back whole to the
+          Telebirr number that paid it (`destination`, `09…` or `2519…`), from the wallet it came into. See
+          `/admin/v1/queues/returns`.
         - `RECORD_RECEIPT` {transactionId, amount, evidence, escrowId?}: money the wallet received that the ledger
           lacks (a credit no balance check confirmed, a deposit under review the device never saw) is recorded from
           evidence as an unallocated receipt; with an escrowId it funds that escrow, on the same terms as
@@ -704,6 +739,25 @@ components:
               provider: {type: string}
               status: {type: string}
               providerReference: {type: string}
+              submittedAt: {type: string, format: date-time}
+    ReturnList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [intentId, transactionId, amount, destination, provider, status, createdAt]
+            properties:
+              intentId: {type: string, format: uuid}
+              transactionId: {type: string, description: The receipt returned.}
+              amount: {$ref: '#/components/schemas/Money'}
+              destination: {type: string, description: 'The payer''s number, masked but for its first two and last two digits.'}
+              provider: {type: string}
+              status: {type: string, enum: [PENDING, SUBMITTED, UNKNOWN, SUCCEEDED, FAILED]}
+              providerReference: {type: string}
+              createdAt: {type: string, format: date-time}
               submittedAt: {type: string, format: date-time}
     EscrowSummary:
       type: object

@@ -13,7 +13,8 @@ import java.util.UUID
 
 enum class ReceiptSource { DEVICE, REFERENCE, OPERATOR }
 
-enum class ReceiptAllocation { ESCROW, UNALLOCATED }
+/** RETURN: being sent back to its payer, or sent back. */
+enum class ReceiptAllocation { ESCROW, UNALLOCATED, RETURN }
 
 /** A Telebirr transaction the ledger has recorded as money into one of our wallets. */
 data class RecordedReceipt(
@@ -38,9 +39,18 @@ class TelebirrReceipts(
 ) {
     /** The receipt for [transactionId], row-locked until the caller's transaction ends; null if none is recorded. */
     @Transactional(propagation = Propagation.MANDATORY)
-    fun lock(transactionId: String): RecordedReceipt? =
+    fun lock(transactionId: String): RecordedReceipt? = read(transactionId, "FOR UPDATE")
+
+    /** The receipt for [transactionId], unlocked; null if none is recorded. */
+    @Transactional(readOnly = true)
+    fun find(transactionId: String): RecordedReceipt? = read(transactionId, "")
+
+    private fun read(
+        transactionId: String,
+        lock: String,
+    ): RecordedReceipt? =
         jdbc
-            .sql("SELECT * FROM telebirr_receipts WHERE transaction_id = :txn FOR UPDATE")
+            .sql("SELECT * FROM telebirr_receipts WHERE transaction_id = :txn $lock")
             .param("txn", transactionId)
             .query { rs, _ ->
                 RecordedReceipt(

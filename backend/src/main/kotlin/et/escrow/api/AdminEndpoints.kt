@@ -35,6 +35,8 @@ import et.escrow.api.contract.admin.model.ReceiptLookupPoll
 import et.escrow.api.contract.admin.model.ReceiptLookupReceipt
 import et.escrow.api.contract.admin.model.ReceiptLookupRecorded
 import et.escrow.api.contract.admin.model.ReceiptLookupRequest
+import et.escrow.api.contract.admin.model.ReturnList
+import et.escrow.api.contract.admin.model.ReturnListItemsInner
 import et.escrow.audit.AuditTrail
 import et.escrow.escrow.EscrowService
 import et.escrow.escrow.EscrowView
@@ -97,6 +99,25 @@ class AdminEndpoints(
                         money(it.amount),
                         it.provider,
                         it.status,
+                        it.providerReference,
+                        it.submittedAt,
+                    )
+                },
+            ),
+        )
+
+    override fun listReturns(): ResponseEntity<ReturnList> =
+        ResponseEntity.ok(
+            ReturnList(
+                intents.returns(RETURNS_SHOWN).map {
+                    ReturnListItemsInner(
+                        it.id,
+                        it.receiptTransactionId!!,
+                        money(it.amount),
+                        masked(it.destination.value.substringAfter(':')),
+                        it.provider,
+                        ReturnListItemsInner.Status.valueOf(it.status.name),
+                        it.createdAt,
                         it.providerReference,
                         it.submittedAt,
                     )
@@ -419,7 +440,11 @@ class AdminEndpoints(
 
     private fun money(money: DomainMoney) = ApiMoney(money.centimes.toString(), ApiMoney.Currency.ETB)
 
+    /** A phone number with all but its first two and last two digits hidden. */
+    private fun masked(number: String) = number.take(2) + "*".repeat((number.length - 4).coerceAtLeast(0)) + number.takeLast(2)
+
     private companion object {
         val REFERENCE = Regex("^[A-Z0-9]{6,40}$")
+        const val RETURNS_SHOWN = 200
     }
 }

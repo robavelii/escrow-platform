@@ -54,6 +54,7 @@ sealed interface Observation {
 class PayoutSettlement(
     private val intents: PaymentIntents,
     private val escrows: EscrowService,
+    private val returns: ReceiptReturns,
     private val limits: Limits,
     private val events: ApplicationEventPublisher,
 ) {
@@ -81,13 +82,17 @@ class PayoutSettlement(
         return when (result?.status) {
             ProviderStatus.SUCCEEDED -> {
                 val succeeded = intents.recordProviderResult(intentId, result, actor)
-                escrows.payoutConfirmed(intent.escrowId, intentId, intent.provider, succeeded.providerReference!!, actor)
+                if (intent.kind == PayoutKind.RETURN) {
+                    returns.confirmed(succeeded, actor)
+                } else {
+                    escrows.payoutConfirmed(intent.escrowId!!, intentId, intent.provider, succeeded.providerReference!!, actor)
+                }
                 succeeded.status
             }
             ProviderStatus.FAILED ->
                 if (intent.status == IntentStatus.SUBMITTED) {
                     val failed = intents.recordProviderResult(intentId, result, actor)
-                    escrows.payoutFailed(intent.escrowId, intentId, intent.provider, actor, result.detail ?: "refused by provider")
+                    failed(failed, actor, result.detail ?: "refused by provider")
                     limits.releasePayout(intent.amount, intent.submittedAt!!)
                     failed.status
                 } else {
@@ -99,11 +104,27 @@ class PayoutSettlement(
                 if (intent.status == IntentStatus.SUBMITTED) {
                     val reason = (observation as? Observation.NoAnswer)?.reason ?: "provider has no record of the payout"
                     val unknown = intents.markUnknown(intentId, actor, reason)
-                    escrows.payoutOutcomeUnknown(intent.escrowId, intentId, intent.provider, actor, reason)
+                    // A return has no state of its own to move: it stays in flight, in the returns queue as UNKNOWN.
+                    if (intent.kind != PayoutKind.RETURN) {
+                        escrows.payoutOutcomeUnknown(intent.escrowId!!, intentId, intent.provider, actor, reason)
+                    }
                     unknown.status
                 } else {
                     intent.status
                 }
+        }
+    }
+
+    /** After the intent is FAILED: an escrow's payout is owed again, a return's receipt is unallocated again. */
+    private fun failed(
+        intent: PaymentIntent,
+        actor: String,
+        reason: String,
+    ) {
+        if (intent.kind == PayoutKind.RETURN) {
+            returns.failed(intent, actor, reason)
+        } else {
+            escrows.payoutFailed(intent.escrowId!!, intent.id, intent.provider, actor, reason)
         }
     }
 
@@ -119,8 +140,8 @@ class PayoutSettlement(
         val intent = intents.lock(intentId)
         val evidence = approval.string("evidence")
         val actor = approval.decidedBy!!
-        intents.markNotExecuted(intentId, approval.id, actor, evidence)
-        escrows.payoutFailed(intent.escrowId, intentId, intent.provider, actor, "not executed: $evidence")
+        val failed = intents.markNotExecuted(intentId, approval.id, actor, evidence)
+        failed(failed, actor, "not executed: $evidence")
         limits.releasePayout(intent.amount, intent.submittedAt!!)
         events.publishEvent(PayoutSettled(intentId, intent.provider, IntentStatus.FAILED))
     }
@@ -223,7 +244,7 @@ data class PayoutRun(
 }
 
 /**
- * Pays out escrows waiting in RELEASE_PENDING or REFUND_PENDING.
+ * Pays out escrows waiting in RELEASE_PENDING or REFUND_PENDING, and receipts operators approved returning.
  *
  * Each payout is two transactions with the provider call between them:
  * 1. [prepareNext] claims an escrow (SKIP LOCKED, so parallel workers never take the same one), creates the intent,
@@ -239,6 +260,7 @@ data class PayoutRun(
 class PayoutWorker(
     private val tx: TransactionTemplate,
     private val escrows: EscrowService,
+    private val returns: ReceiptReturns,
     private val intents: PaymentIntents,
     private val providers: PaymentProviders,
     private val settlement: PayoutSettlement,
@@ -254,12 +276,41 @@ class PayoutWorker(
         if (providers.names.isEmpty()) return PayoutRun()
         if (flags.isOn(SystemFlag.PAYOUTS_PAUSED)) return PayoutRun(paused = true)
         val skipped = mutableSetOf<UUID>()
+        val skippedReturns = mutableSetOf<UUID>()
         var run = PayoutRun()
         while (run.total < batchSize) {
-            val intent = prepareNext(asOf, skipped) ?: break
+            val intent = prepareNext(asOf, skipped) ?: prepareNextReturn(skippedReturns) ?: break
             run += execute(intent)
         }
         return run
+    }
+
+    /**
+     * Transaction 1 for a return (RETURN_RECEIPT): submits the oldest PENDING return its provider can pay now and moves
+     * its money in flight, then commits. Returns that cannot go now (provider busy or offline, daily limit) are added to
+     * [skipped] and stay PENDING. Null when none is left.
+     */
+    fun prepareNextReturn(skipped: MutableSet<UUID> = mutableSetOf()): PaymentIntent? {
+        while (true) {
+            val outcome = tx.execute { prepareReturn(skipped) } ?: return null
+            when (outcome) {
+                is Prepared.Ready -> return outcome.intent
+                is Prepared.Skip -> {
+                    skipped += outcome.id
+                    log.debug("return {} not paid out now: {}", outcome.id, outcome.reason)
+                }
+            }
+        }
+    }
+
+    private fun prepareReturn(skipped: Set<UUID>): Prepared? {
+        if (flags.lockedValue(SystemFlag.PAYOUTS_PAUSED)) return null
+        val intent = intents.claimPendingReturn(skipped) ?: return null
+        if (providers.find(intent.provider)?.available() != true) return Prepared.Skip(intent.id, "its provider cannot pay now")
+        if (!limits.reservePayout(intent.amount)) return Prepared.Skip(intent.id, "daily payout limit reached")
+        val submitted = intents.markSubmitted(intent.id, ACTOR)
+        returns.submitted(submitted)
+        return Prepared.Ready(submitted)
     }
 
     /**
@@ -275,8 +326,8 @@ class PayoutWorker(
             when (outcome) {
                 is Prepared.Ready -> return outcome.intent
                 is Prepared.Skip -> {
-                    skipped += outcome.escrowId
-                    log.debug("escrow {} not paid out now: {}", outcome.escrowId, outcome.reason)
+                    skipped += outcome.id
+                    log.debug("escrow {} not paid out now: {}", outcome.id, outcome.reason)
                 }
             }
         }
@@ -345,7 +396,8 @@ class PayoutWorker(
         ) : Prepared
 
         data class Skip(
-            val escrowId: UUID,
+            /** The escrow, or for a return its intent. */
+            val id: UUID,
             val reason: String,
         ) : Prepared
     }

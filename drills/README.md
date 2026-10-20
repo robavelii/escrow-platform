@@ -16,8 +16,9 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f drills/verify.sql
 | `unbalanced_transaction` | A ledger transaction with fewer than two entries, or debits ≠ credits |
 | `running_balance_mismatch` | A running balance that does not equal its entries, recomputed |
 | `audit_hash_mismatch`, `audit_chain_broken`, `audit_head_mismatch` | An audit event altered, removed or reordered |
-| `paid_twice` | Two successful payouts of the same kind for one escrow |
+| `paid_twice` | Two successful payouts of the same kind for one escrow, or two returns of one receipt |
 | `released_without_payout`, `refunded_without_payout`, `payout_state_disagrees` | An escrow's state and its payout disagree |
+| `return_state_disagrees` | A receipt marked for return without exactly one return payout that has not failed, or the reverse |
 
 ## Recovery drills: `./gradlew drill` (backend/)
 

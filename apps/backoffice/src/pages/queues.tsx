@@ -5,6 +5,7 @@ import { type Schemas, api, birr, unwrap } from "../api/client";
 import { ActionButton, ReasonField, useRequestApproval } from "../components/actions";
 
 const REFERENCE = /^[A-Z0-9]{6,40}$/;
+const TELEBIRR_NUMBER = /^(09\d{8}|2519\d{8})$/;
 
 const when = (at?: string) => (at ? new Date(at).toLocaleString() : "");
 
@@ -129,6 +130,7 @@ export function UnallocatedReceipts() {
   });
   const allocate = useRequestApproval("ALLOCATE_RECEIPT");
   const record = useRequestApproval("RECORD_RECEIPT");
+  const giveBack = useRequestApproval("RETURN_RECEIPT");
   return (
     <Space direction="vertical" style={{ width: "100%" }}>
       <Typography.Title level={4}>Unallocated receipts</Typography.Title>
@@ -181,20 +183,111 @@ export function UnallocatedReceipts() {
           {
             title: "",
             render: (_, row) => (
-              <ActionButton<{ escrowId: string; reason: string }>
-                label="Allocate"
-                title={`Allocate ${row.transactionId}`}
-                description="It must be the escrow's deposit, or the unique device amount that escrow was given."
-                onSubmit={({ escrowId, reason }) =>
-                  allocate.mutateAsync({ payload: { transactionId: row.transactionId, escrowId: escrowId.trim() }, reason })
-                }
-              >
-                <Form.Item name="escrowId" label="Escrow ID" rules={[{ required: true, whitespace: true }]}>
-                  <Input />
-                </Form.Item>
-                <ReasonField />
-              </ActionButton>
+              <Space>
+                <ActionButton<{ escrowId: string; reason: string }>
+                  label="Allocate"
+                  title={`Allocate ${row.transactionId}`}
+                  description="It must be the escrow's deposit, or the unique device amount that escrow was given."
+                  onSubmit={({ escrowId, reason }) =>
+                    allocate.mutateAsync({ payload: { transactionId: row.transactionId, escrowId: escrowId.trim() }, reason })
+                  }
+                >
+                  <Form.Item name="escrowId" label="Escrow ID" rules={[{ required: true, whitespace: true }]}>
+                    <Input />
+                  </Form.Item>
+                  <ReasonField />
+                </ActionButton>
+                <ActionButton<{ destination: string; evidence: string; reason: string }>
+                  label="Return"
+                  title={`Return ${birr(row.amount)} (${row.transactionId}) to its payer`}
+                  description="Paid back whole from the wallet it came into, by the payment phone. The credit SMS hides the sender's number: take it from the payer and check it against the evidence."
+                  danger
+                  onSubmit={({ destination, evidence, reason }) =>
+                    giveBack.mutateAsync({ payload: { transactionId: row.transactionId, destination: destination.trim(), evidence }, reason })
+                  }
+                >
+                  <Form.Item name="destination" label="Payer's Telebirr number" rules={[{ required: true, pattern: TELEBIRR_NUMBER, message: "09… or 2519…" }]}>
+                    <Input />
+                  </Form.Item>
+                  <Form.Item name="evidence" label="Evidence it is the payer's" rules={[{ required: true, whitespace: true }]}>
+                    <Input.TextArea rows={2} placeholder="e.g. the payer's Telebirr receipt for this transaction" />
+                  </Form.Item>
+                  <ReasonField />
+                </ActionButton>
+              </Space>
             ),
+          },
+        ]}
+      />
+    </Space>
+  );
+}
+
+/**
+ * Unallocated receipts being returned to their payer, or returned. One that is UNKNOWN is settled on the UNKNOWN payouts
+ * page's terms, with evidence and a second operator; one that FAILED is back among the unallocated receipts.
+ */
+export function Returns() {
+  const { data, isLoading } = useQuery({
+    queryKey: ["queues", "returns"],
+    queryFn: () => unwrap(api.GET("/admin/v1/queues/returns")),
+  });
+  const paid = useRequestApproval("PAYOUT_EXECUTED");
+  const notPaid = useRequestApproval("PAYOUT_NOT_EXECUTED");
+  return (
+    <Space direction="vertical" style={{ width: "100%" }}>
+      <Typography.Title level={4}>Returns</Typography.Title>
+      <Table<Schemas["ReturnList"]["items"][number]>
+        rowKey="intentId"
+        loading={isLoading}
+        dataSource={data?.items}
+        pagination={false}
+        columns={[
+          { title: "Receipt", dataIndex: "transactionId" },
+          { title: "Amount", dataIndex: "amount", render: birr },
+          { title: "To", dataIndex: "destination" },
+          { title: "Status", dataIndex: "status", render: (status: string) => <Tag color={status === "UNKNOWN" ? "red" : undefined}>{status}</Tag> },
+          { title: "Reference", dataIndex: "providerReference" },
+          { title: "Requested", dataIndex: "createdAt", render: when },
+          {
+            title: "",
+            render: (_, row) =>
+              row.status === "UNKNOWN" && (
+                <Space>
+                  <ActionButton<{ providerReference: string; evidence: string; reason: string }>
+                    label="Paid"
+                    title="The return was made"
+                    onSubmit={({ providerReference, evidence, reason }) =>
+                      paid.mutateAsync({ payload: { intentId: row.intentId, providerReference, evidence }, reason })
+                    }
+                  >
+                    <Form.Item
+                      name="providerReference"
+                      label="Telebirr transaction ID"
+                      initialValue={row.providerReference}
+                      rules={[{ required: true, pattern: REFERENCE, message: "6 to 40 upper-case letters and digits" }]}
+                    >
+                      <Input />
+                    </Form.Item>
+                    <Form.Item name="evidence" label="Evidence" rules={[{ required: true, whitespace: true }]}>
+                      <Input.TextArea rows={2} />
+                    </Form.Item>
+                    <ReasonField />
+                  </ActionButton>
+                  <ActionButton<{ evidence: string; reason: string }>
+                    label="Not paid"
+                    title="The return was not made"
+                    description="The receipt goes back to the unallocated queue."
+                    danger
+                    onSubmit={({ evidence, reason }) => notPaid.mutateAsync({ payload: { intentId: row.intentId, evidence }, reason })}
+                  >
+                    <Form.Item name="evidence" label="Evidence of non-execution" rules={[{ required: true, whitespace: true }]}>
+                      <Input.TextArea rows={2} />
+                    </Form.Item>
+                    <ReasonField />
+                  </ActionButton>
+                </Space>
+              ),
           },
         ]}
       />

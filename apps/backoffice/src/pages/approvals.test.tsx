@@ -72,6 +72,9 @@ describe("approvals", () => {
     expect(describeApproval({ action: "ALLOCATE_RECEIPT", payload: { escrowId: "0199e5c4-6666", transactionId: "DE12ABC345" } })).toBe(
       "Fund escrow 0199e5c4 from receipt DE12ABC345",
     );
+    expect(
+      describeApproval({ action: "RETURN_RECEIPT", payload: { transactionId: "DE12ABC345", destination: "0911223344", evidence: "x" } }),
+    ).toBe("Return receipt DE12ABC345 to 09******44");
     const record = { transactionId: "DE12ABC345", amount: "1000.00", evidence: "wallet history" };
     expect(describeApproval({ action: "RECORD_RECEIPT", payload: record })).toBe("Record 1000.00 ETB received (DE12ABC345)");
     expect(describeApproval({ action: "RECORD_RECEIPT", payload: { ...record, escrowId: "0199e5c4-6666" } })).toBe(

@@ -58,7 +58,7 @@ class AdminReads(
 
     fun unknownPayouts(): List<UnknownPayout> =
         jdbc
-            .sql("SELECT * FROM payment_intents WHERE status = 'UNKNOWN' ORDER BY updated_at LIMIT $LIMIT")
+            .sql("SELECT * FROM payment_intents WHERE status = 'UNKNOWN' AND kind <> 'RETURN' ORDER BY updated_at LIMIT $LIMIT")
             .query { rs, _ ->
                 UnknownPayout(
                     rs.getObject("id", UUID::class.java),

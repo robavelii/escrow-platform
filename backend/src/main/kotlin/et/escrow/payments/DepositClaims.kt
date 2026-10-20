@@ -194,6 +194,9 @@ object DepositMatcher {
         if (recorded?.allocation == ReceiptAllocation.ESCROW) {
             return MatchDecision.Reject("already_recorded", "the receipt has already funded an escrow")
         }
+        if (recorded?.allocation == ReceiptAllocation.RETURN) {
+            return MatchDecision.Reject("returned", "the money was returned to its payer")
+        }
 
         // 6. The escrow still waits for this deposit (not funded already, not expired).
         if (context.escrowState != EscrowState.AWAITING_DEPOSIT) {

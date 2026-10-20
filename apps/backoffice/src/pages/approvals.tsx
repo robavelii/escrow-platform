@@ -22,6 +22,8 @@ export function describe(approval: Pick<Approval, "action" | "payload">): string
       return `UNKNOWN payout ${s("intentId").slice(0, 8)} was not paid`;
     case "ALLOCATE_RECEIPT":
       return `Fund escrow ${s("escrowId").slice(0, 8)} from receipt ${s("transactionId")}`;
+    case "RETURN_RECEIPT":
+      return `Return receipt ${s("transactionId")} to ${s("destination").slice(0, 2)}******${s("destination").slice(-2)}`;
     case "RECORD_RECEIPT":
       return (
         `Record ${s("amount")} ETB received (${s("transactionId")})` +

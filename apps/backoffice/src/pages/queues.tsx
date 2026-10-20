@@ -128,9 +128,45 @@ export function UnallocatedReceipts() {
     queryFn: () => unwrap(api.GET("/admin/v1/queues/unallocated-receipts")),
   });
   const allocate = useRequestApproval("ALLOCATE_RECEIPT");
+  const record = useRequestApproval("RECORD_RECEIPT");
   return (
     <Space direction="vertical" style={{ width: "100%" }}>
       <Typography.Title level={4}>Unallocated receipts</Typography.Title>
+      <Space>
+        <Typography.Text type="secondary">
+          Money the wallet received that is not listed (a credit no balance check confirmed, a deposit the phone never saw):
+        </Typography.Text>
+        <ActionButton<{ transactionId: string; amount: string; evidence: string; escrowId?: string; reason: string }>
+          label="Record a receipt"
+          title="Record money the wallet received"
+          description="Only with evidence: the wallet's Telebirr history, or a Verify.ET lookup showing the transfer to our wallet. Wallet reconciliation flags a receipt recorded for money that is not there."
+          onSubmit={({ transactionId, amount, evidence, escrowId, reason }) =>
+            record.mutateAsync({
+              payload: {
+                transactionId: transactionId.trim(),
+                amount: amount.trim(),
+                evidence,
+                ...(escrowId?.trim() ? { escrowId: escrowId.trim() } : {}),
+              },
+              reason,
+            })
+          }
+        >
+          <Form.Item name="transactionId" label="Transaction ID" rules={[{ required: true, pattern: REFERENCE, message: "6 to 40 capital letters and digits" }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="amount" label="Amount (ETB)" rules={[{ required: true, pattern: /^\d{1,16}(\.\d{1,2})?$/, message: "e.g. 1000.00" }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="evidence" label="Evidence" rules={[{ required: true, whitespace: true }]}>
+            <Input.TextArea rows={2} />
+          </Form.Item>
+          <Form.Item name="escrowId" label="Fund escrow (optional)" extra="An escrow in deposit review whose deposit this money is.">
+            <Input />
+          </Form.Item>
+          <ReasonField />
+        </ActionButton>
+      </Space>
       <Table<Schemas["ReceiptList"]["items"][number]>
         rowKey="transactionId"
         loading={isLoading}

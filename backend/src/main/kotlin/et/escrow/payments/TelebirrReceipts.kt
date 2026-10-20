@@ -11,7 +11,7 @@ import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
 
-enum class ReceiptSource { DEVICE, REFERENCE }
+enum class ReceiptSource { DEVICE, REFERENCE, OPERATOR }
 
 enum class ReceiptAllocation { ESCROW, UNALLOCATED }
 

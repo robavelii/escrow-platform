@@ -318,6 +318,11 @@ paths:
         - `PAYOUT_NOT_EXECUTED` {intentId, evidence}: an `UNKNOWN` payout was not made; the escrow can be paid again.
         - `ALLOCATE_RECEIPT` {transactionId, escrowId}: an unallocated receipt funds a waiting escrow. It must be the
           deposit, or the unique device amount that escrow was given.
+        - `RECORD_RECEIPT` {transactionId, amount, evidence, escrowId?}: money the wallet received that the ledger
+          lacks (a credit no balance check confirmed, a deposit under review the device never saw) is recorded from
+          evidence as an unallocated receipt; with an escrowId it funds that escrow, on the same terms as
+          `ALLOCATE_RECEIPT`. `amount` is decimal ETB, e.g. `"1000.00"`. Wallet reconciliation catches a receipt
+          recorded for money that is not there.
         - `ASSIGN_PAYOUT_DEVICE` {wallet, deviceId}, `RELEASE_DEVICE`, `ABANDON_DEVICE_COMMAND`
 
         The payload, and that the action fits the escrow or payout as it is now, are checked at once; the action runs
@@ -732,7 +737,7 @@ components:
               transactionId: {type: string}
               wallet: {type: string}
               amount: {$ref: '#/components/schemas/Money'}
-              recordedBy: {type: string, enum: [DEVICE, REFERENCE]}
+              recordedBy: {type: string, enum: [DEVICE, REFERENCE, OPERATOR]}
               recordedAt: {type: string, format: date-time}
     EscrowDetail:
       type: object
@@ -892,7 +897,7 @@ components:
           properties:
             wallet: {type: string}
             amount: {$ref: '#/components/schemas/Money'}
-            recordedBy: {type: string, enum: [DEVICE, REFERENCE]}
+            recordedBy: {type: string, enum: [DEVICE, REFERENCE, OPERATOR]}
             allocation: {type: string, enum: [ESCROW, UNALLOCATED]}
             escrowId: {type: string, format: uuid}
     Controls:

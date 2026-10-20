@@ -5,8 +5,8 @@ plugins {
     id("org.springframework.boot") version "4.1.1"
     id("io.spring.dependency-management") version "1.1.7"
     id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
-    kotlin("jvm") version "2.3.21"
-    kotlin("plugin.spring") version "2.3.21"
+    kotlin("jvm") version "2.4.21"
+    kotlin("plugin.spring") version "2.4.21"
     id("org.openapi.generator") version "7.25.0"
 }
 
@@ -43,8 +43,8 @@ dependencies {
     implementation("org.flywaydb:flyway-database-postgresql")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("tools.jackson.module:jackson-module-kotlin")
-    implementation("io.github.resilience4j:resilience4j-circuitbreaker:2.3.0")
-    implementation("io.github.resilience4j:resilience4j-ratelimiter:2.3.0")
+    implementation("io.github.resilience4j:resilience4j-circuitbreaker:2.4.0")
+    implementation("io.github.resilience4j:resilience4j-ratelimiter:2.4.0")
     implementation("org.bouncycastle:bcpkix-jdk18on:1.86")
     runtimeOnly("org.postgresql:postgresql")
 
@@ -64,7 +64,7 @@ dependencies {
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_21
-        freeCompilerArgs.addAll("-Xjsr305=strict", "-Xannotation-default-target=param-property")
+        freeCompilerArgs.addAll("-Xjsr305=strict")
         allWarningsAsErrors = true
     }
 }
@@ -127,6 +127,14 @@ kotlin.sourceSets["main"].kotlin.srcDirs(apiSpecs.keys.map { generatedApi.get().
 
 tasks.compileKotlin { dependsOn(generateApis) }
 tasks.matching { it.name.startsWith("runKtlint") || it.name.startsWith("ktlint") }.configureEach { mustRunAfter(generateApis) }
+
+// The Kotlin plugin aligns every org.jetbrains.kotlin module to its own version, and ktlint 1.5 cannot parse with the
+// 2.4 compiler ("Extensions storage is not registered"). Keep ktlint on the last compiler it ran with here.
+configurations.matching { it.name.startsWith("ktlint") }.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "org.jetbrains.kotlin") useVersion("2.3.21")
+    }
+}
 
 ktlint {
     filter { exclude { it.file.path.contains("/generated/") } }

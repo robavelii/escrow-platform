@@ -8,6 +8,7 @@ import et.escrow.ussdmanager.device.Attestor
 import et.escrow.ussdmanager.device.DeviceKey
 import et.escrow.ussdmanager.journal.AesGcmCipher
 import okhttp3.CertificatePinner
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -16,6 +17,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import org.json.JSONObject
+import java.net.InetAddress
 import java.security.KeyPair
 import java.security.KeyPairGenerator
 import java.security.PublicKey
@@ -141,16 +143,29 @@ class TlsServer : AutoCloseable {
     val backupPin = "sha256/" + Base64.getEncoder().encodeToString(ByteArray(32) { 1 })
 
     init {
-        server.start()
+        // One address only: okhttp tries every address a name resolves to, so a pin failure on 127.0.0.1 would be
+        // reported as the connection refused on ::1 where nothing listens.
+        server.start(LOOPBACK, 0)
     }
 
     fun api(pins: List<String> = listOf(pin, backupPin)) =
         DeviceApi(
             ApiConfig(server.url("/"), pins),
-            OkHttpClient.Builder().sslSocketFactory(clientTrust.sslSocketFactory(), clientTrust.trustManager),
+            OkHttpClient
+                .Builder()
+                .sslSocketFactory(clientTrust.sslSocketFactory(), clientTrust.trustManager)
+                .dns(
+                    object : Dns {
+                        override fun lookup(hostname: String) = listOf(LOOPBACK)
+                    },
+                ),
         )
 
     override fun close() = server.shutdown()
+
+    private companion object {
+        val LOOPBACK: InetAddress = InetAddress.getByAddress("localhost", byteArrayOf(127, 0, 0, 1))
+    }
 }
 
 /**

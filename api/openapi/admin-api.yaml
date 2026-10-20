@@ -737,7 +737,7 @@ components:
               transactionId: {type: string}
               wallet: {type: string}
               amount: {$ref: '#/components/schemas/Money'}
-              recordedBy: {type: string, enum: [DEVICE, REFERENCE, OPERATOR]}
+              recordedBy: {type: string, x-extensible-enum: [DEVICE, REFERENCE, OPERATOR], description: "Who recorded it; more sources may be added."}
               recordedAt: {type: string, format: date-time}
     EscrowDetail:
       type: object
@@ -897,7 +897,7 @@ components:
           properties:
             wallet: {type: string}
             amount: {$ref: '#/components/schemas/Money'}
-            recordedBy: {type: string, enum: [DEVICE, REFERENCE, OPERATOR]}
+            recordedBy: {type: string, x-extensible-enum: [DEVICE, REFERENCE, OPERATOR], description: "Who recorded it; more sources may be added."}
             allocation: {type: string, enum: [ESCROW, UNALLOCATED]}
             escrowId: {type: string, format: uuid}
     Controls:

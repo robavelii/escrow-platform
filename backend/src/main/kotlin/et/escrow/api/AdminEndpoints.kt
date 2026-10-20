@@ -116,7 +116,7 @@ class AdminEndpoints(
                         it.transactionId,
                         it.wallet,
                         money(it.amount),
-                        ReceiptListItemsInner.RecordedBy.valueOf(it.recordedBy),
+                        it.recordedBy,
                         it.recordedAt,
                     )
                 },
@@ -377,7 +377,7 @@ class AdminEndpoints(
                 ReceiptLookupRecorded(
                     it.wallet,
                     money(it.amount),
-                    ReceiptLookupRecorded.RecordedBy.valueOf(it.recordedBy.name),
+                    it.recordedBy.name,
                     ReceiptLookupRecorded.Allocation.valueOf(it.allocation.name),
                     it.escrowId,
                 )

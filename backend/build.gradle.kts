@@ -93,6 +93,7 @@ val drill by tasks.registering(Test::class) {
     dependsOn(tasks.bootJar)
     inputs.file(jar)
     systemProperty("drill.verify-sql", rootDir.resolve("../drills/verify.sql").absolutePath)
+    systemProperty("drill.postgres-config", rootDir.resolve("../infra/staging/postgres").absolutePath)
     doFirst { systemProperty("drill.jar", jar.get().asFile.absolutePath) }
     shouldRunAfter(tasks.test)
     outputs.upToDateWhen { false }

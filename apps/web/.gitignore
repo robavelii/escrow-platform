@@ -1,0 +1,7 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+# Generated from api/openapi/core-api.yaml by `npm run generate`.
+src/lib/core.d.ts

@@ -45,8 +45,12 @@ transaction reference that needs a person. The escrow is `DEPOSIT_REVIEW`.
    - **It is not** (short, or the buyer wants out): *Reject deposit* on the escrow, with the reason. The escrow is
      cancelled; any money that arrived stays in the unallocated queue to be returned to the payer.
 
-Not yet supported: a reference claim in review whose money the payment phone never saw (there is no receipt to
-allocate), and returning unallocated money from the console. Both need an engineer for now.
+   - **The money arrived but there is no receipt** (the payment phone never recorded it, e.g. a reference the
+     verifier could not confirm): *Record a receipt* on the unallocated receipts queue, with the transaction ID, the
+     amount, the evidence (the wallet's Telebirr history, or the Verify.ET lookup showing it reached our wallet) and
+     this escrow's ID. A second operator approves; the receipt is recorded and funds the escrow.
+
+Not yet supported: returning unallocated money from the console. It needs an engineer for now.
 
 ### Disputes
 
@@ -71,8 +75,8 @@ Acknowledge an alert only once its cause is handled, with a note saying what was
 | `WALLET_SHORTFALL` (critical) | The wallet holds less than the ledger says. Payouts and verify-only funding were paused automatically. | Stop. Compare the phone's balance and history with the escrow's ledger (Escrow → Ledger) and the in-flight payouts. Find the missing money before anything else. Resume (`SET_FLAG`, second operator) only once the next reconciliation passes. |
 | `WALLET_BALANCE_STALE` (critical) | No balance from the phone for 30 minutes. Paused automatically. | Check the phone (Devices): powered, online, polling. Once it reports a balance and reconciliation passes, resume with a second operator. |
 | `WALLET_RECONCILIATION_FAILED` (critical) | Reconciliation could not run. Paused. | Engineering. |
-| `WALLET_SURPLUS` (warning) | More money than the ledger knows, for over 2 hours. Usually an unrecorded deposit. | Check unallocated receipts and deposit review. |
-| `DEPOSIT_UNCORROBORATED` | A credit SMS no pair of balance checks confirmed in time. Nothing was recorded. | Check the phone's balance and Telebirr history. Spoofed: nothing to do. Real: the wallet now holds money the ledger lacks (a `WALLET_SURPLUS` follows). If it was exactly the deposit, the buyer can submit its transaction number in the app; otherwise tell engineering, the console cannot record it yet. |
+| `WALLET_SURPLUS` (warning) | More money than the ledger knows, for over 2 hours. Usually an unrecorded deposit. | Check unallocated receipts and deposit review; find the credit in the wallet's history and *Record a receipt* for it. |
+| `DEPOSIT_UNCORROBORATED` | A credit SMS no pair of balance checks confirmed in time. Nothing was recorded. | Check the phone's balance and Telebirr history. Spoofed: nothing to do. Real: the wallet now holds money the ledger lacks (a `WALLET_SURPLUS` follows). *Record a receipt* (unallocated receipts queue) with the transaction ID, amount and evidence, and the escrow's ID if it was a deposit; a second operator approves. |
 | `CREDIT_WITHOUT_TRANSACTION` | A credit SMS without a transaction ID. | Read the SMS on the phone; treat as unallocated money. |
 | `DEVICE_PAYOUT_UNVERIFIED`, `DEVICE_PAYOUT_CONTRADICTION`, `DEVICE_RESULT_CONFLICT`, `DEVICE_PAYOUT_AMBIGUOUS_SMS` | The phone's report of a payout does not match the evidence (Verify.ET, the debit SMS). | Treat the payout as UNKNOWN until the evidence agrees. If the phone may be compromised, pause payouts and quarantine it. |
 | `DEVICE_PAYOUT_FEE_UNKNOWN`, `DEVICE_PAYOUT_FEE_OVER_RESERVE` | Telebirr's fee could not be read, or was more than reserved. | Read the debit SMS; tell engineering if the tariff changed. |

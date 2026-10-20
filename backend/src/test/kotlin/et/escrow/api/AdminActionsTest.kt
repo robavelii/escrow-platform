@@ -16,6 +16,7 @@ import et.escrow.payments.PaymentIntents
 import et.escrow.payments.PaymentProviders
 import et.escrow.payments.PayoutDestination
 import et.escrow.payments.PayoutWorker
+import et.escrow.payments.ReceiptAllocation
 import et.escrow.payments.ReceiptSource
 import et.escrow.payments.ReferenceEvidence
 import et.escrow.payments.ReferenceVerifier
@@ -48,6 +49,7 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlin.random.Random
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 private const val ACCESS = "valid-access-assertion"
@@ -67,6 +69,7 @@ private const val ACCESS = "valid-access-assertion"
         "payments.device-deposits.enabled=false",
         "payments.payout-verification.enabled=false",
         "recon.enabled=false",
+        "payments.telebirr.wallet-id=main",
         "api.rate-limits.per-user-per-minute=10000",
         "api.rate-limits.per-address-per-minute=10000",
     ],
@@ -396,6 +399,90 @@ class AdminActionsTest
             assertEquals(200, allocated.statusCode(), allocated.body())
             assertEquals(EscrowState.FUNDED, state(escrow.id))
             assertEquals(Money.ofCentimes(37), ledger.balance(receipts.matchingCost(wallet)))
+        }
+
+        @Test
+        fun `operators record money the wallet received that no balance delta confirmed`() {
+            val txn = txn()
+            val cash = ledger.balance(receipts.cash("main"))
+            val held = ledger.balance(receipts.unallocated("main"))
+            assertEquals(
+                "invalid-approval",
+                problem(request("RECORD_RECEIPT", mapOf("transactionId" to txn, "amount" to "1000.00"))),
+                "evidence is required",
+            )
+            assertEquals(
+                "invalid-approval",
+                problem(request("RECORD_RECEIPT", mapOf("transactionId" to txn, "amount" to "0", "evidence" to "x"))),
+            )
+
+            val recorded =
+                approved(
+                    "RECORD_RECEIPT",
+                    mapOf("transactionId" to txn, "amount" to "1000.00", "evidence" to "wallet history on the payment phone, 14:02"),
+                )
+            assertEquals(200, recorded.statusCode(), recorded.body())
+            val receipt = tx.execute { receipts.lock(txn) }!!
+            assertEquals(ReceiptSource.OPERATOR, receipt.recordedBy)
+            assertEquals(ReceiptAllocation.UNALLOCATED, receipt.allocation)
+            assertEquals(cash + Money.parse("1000.00"), ledger.balance(receipts.cash("main")))
+            assertEquals(held + Money.parse("1000.00"), ledger.balance(receipts.unallocated("main")))
+            assertEquals(
+                "invalid-approval",
+                problem(request("RECORD_RECEIPT", mapOf("transactionId" to txn, "amount" to "1000.00", "evidence" to "again"))),
+                "a transaction is recorded once, by whichever path",
+            )
+            assertEquals(
+                "invalid-approval",
+                problem(
+                    request(
+                        "RECORD_RECEIPT",
+                        mapOf("transactionId" to unallocated("main", Money.parse("5.00")), "amount" to "5.00", "evidence" to "x"),
+                    ),
+                ),
+                "nor one the device recorded",
+            )
+        }
+
+        @Test
+        fun `operators record a deposit under review that the device never saw, funding the escrow`() {
+            val escrow = waiting()
+            escrows.flagDepositMismatch(escrow.id, "system:test", "the reference could not be verified")
+            val evidence = "Verify.ET lookup: 1000.00 ETB to our wallet"
+            assertEquals(
+                "invalid-approval",
+                problem(
+                    request(
+                        "RECORD_RECEIPT",
+                        mapOf("transactionId" to txn(), "amount" to "900.00", "evidence" to evidence, "escrowId" to escrow.id.toString()),
+                    ),
+                ),
+                "it must be the deposit",
+            )
+            val txn = txn()
+            val funded =
+                approved(
+                    "RECORD_RECEIPT",
+                    mapOf("transactionId" to txn, "amount" to "1000.00", "evidence" to evidence, "escrowId" to escrow.id.toString()),
+                )
+            assertEquals(200, funded.statusCode(), funded.body())
+            assertEquals(EscrowState.FUNDED, state(escrow.id))
+            assertEquals(escrow.id, tx.execute { receipts.lock(txn) }!!.escrowId)
+
+            // An escrow that moves on before the approval: nothing is recorded.
+            val other = waiting()
+            escrows.flagDepositMismatch(other.id, "system:test", "the reference could not be verified")
+            val late = txn()
+            val requested =
+                request(
+                    "RECORD_RECEIPT",
+                    mapOf("transactionId" to late, "amount" to "1000.00", "evidence" to evidence, "escrowId" to other.id.toString()),
+                )
+            assertEquals(201, requested.statusCode(), requested.body())
+            assertEquals(200, send("/admin/v1/escrows/${other.id}/reject-deposit", mapOf("reason" to "the buyer cancelled")).statusCode())
+            val approval = send("/admin/v1/approvals/${body(requested)["id"].asString()}/approve", token = checker)
+            assertEquals("approval-not-applicable", problem(approval))
+            assertFalse(receipts.exists(late), "nothing is recorded when the escrow moved on")
         }
 
         @Test

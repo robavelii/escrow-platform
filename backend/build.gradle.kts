@@ -77,6 +77,27 @@ tasks.withType<Test> {
     }
 }
 
+tasks.test { useJUnitPlatform { excludeTags("drill") } }
+
+// Recovery drills (roadmap 5.2, drills/README.md): they run the real boot jar as a separate process and kill it.
+val drill by tasks.registering(Test::class) {
+    description = "Runs the recovery drills against the boot jar."
+    group = "verification"
+    testClassesDirs =
+        sourceSets.test
+            .get()
+            .output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    useJUnitPlatform { includeTags("drill") }
+    val jar = tasks.bootJar.flatMap { it.archiveFile }
+    dependsOn(tasks.bootJar)
+    inputs.file(jar)
+    systemProperty("drill.verify-sql", rootDir.resolve("../drills/verify.sql").absolutePath)
+    doFirst { systemProperty("drill.jar", jar.get().asFile.absolutePath) }
+    shouldRunAfter(tasks.test)
+    outputs.upToDateWhen { false }
+}
+
 // The *127# menu script devices run payouts with lives with the app; the backend signs and serves the same file.
 tasks.processResources {
     from("../apps/ussd-manager/menu-scripts/telebirr.json") { into("menu-scripts") }

@@ -83,7 +83,7 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 |---|---|---|---|
 | 5.1 | `ci: staging deployment` | Containers, IaC, and Postgres with a standby | ⬜ |
 | 5.2 | `test: load, chaos and recovery drills` | k6 meets the targets. Primary failover, worker kill mid-payout, and a restore drill all pass. | 🔨 in two parts: (1) `verify.sql`, worker kill mid-payout and logical restore in CI, the k6 harness, in review; (2) k6 against the targets, primary failover and PITR on staging ⛔ needs 5.1 |
-| 5.3 | `docs: demo script and runbooks` | The demo runs end to end, including the airplane-mode `UNKNOWN` safety demo | ⬜ |
+| 5.3 | `docs: demo script and runbooks` | The demo runs end to end, including the airplane-mode `UNKNOWN` safety demo | 🔨 docs/DEMO.md and docs/RUNBOOKS.md in review; the rehearsal on staging with the payment phone ⛔ needs 5.1 |
 
 ## Phase 6: Native mobile apps (after the demo)
 
@@ -104,7 +104,9 @@ These start only after the demo, once the web app (4.6) has run with real users.
 
 Details are in [`VERIFY_ET_PLAN.md`](VERIFY_ET_PLAN.md) §10.
 
-- [ ] Verify.ET account. Confirm the Starter plan allows API keys.
+- [ ] Verify.ET account. Confirm the Starter plan allows API keys. i have added verify.et api key on the server or .env check that if its misisng i will add it up
 - [ ] API key scoped to `verification:read` and `verification:write`, stored in the secret store as `VERIFY_ET_API_KEY`. Never put it in the repo or in chat.
 - [ ] Escrow Telebirr wallet registered under the account's bank accounts
 - [ ] `verify_only_cap` decided (default 2,000 ETB)
+- [ ] we will use afrommessage for otps here is the doc: https://www.afromessage.com/developers I will share relavant api key to test it out
+- [ ] we need final comprehensive manual(doc) of the complete steps and workflows of the system to test every item end to end. And deployment procedures

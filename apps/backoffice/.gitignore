@@ -1,0 +1,4 @@
+node_modules/
+dist/
+# Generated from api/openapi/admin-api.yaml by `npm run generate`.
+src/api/admin.d.ts

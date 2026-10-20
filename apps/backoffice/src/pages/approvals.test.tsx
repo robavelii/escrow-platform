@@ -1,0 +1,76 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, within } from "@testing-library/react";
+import { App } from "antd";
+import { MemoryRouter } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const me = { id: "me", actor: "user:me", name: "maker", mfa: true };
+
+vi.mock("../components/actions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../components/actions")>()),
+  useOperator: () => me,
+}));
+vi.mock("../api/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../api/client")>();
+  return { ...actual, api: { GET: vi.fn(), POST: vi.fn() } };
+});
+
+const { api } = await import("../api/client");
+const { Approvals, describe: describeApproval } = await import("./approvals");
+
+const approval = (id: string, requestedBy: string) => ({
+  id,
+  action: "SET_FLAG",
+  payload: { key: "payouts_paused", enabled: false },
+  reason: `request ${id}`,
+  requestedBy,
+  requestedAt: "2026-10-20T10:00:00Z",
+  status: "PENDING",
+});
+
+function renderPage() {
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <App>
+          <Approvals />
+        </App>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe("approvals", () => {
+  beforeEach(() => {
+    vi.mocked(api.GET).mockResolvedValue({
+      data: { items: [approval("mine", "user:me"), approval("theirs", "user:someone-else")] },
+      response: new Response(null, { status: 200 }),
+    } as never);
+  });
+
+  it("never offers an operator the decision on their own request", async () => {
+    renderPage();
+    const mine = (await screen.findByText("request mine")).closest("tr")!;
+    expect(within(mine).getByRole("button", { name: "Approve" })).toBeDisabled();
+    expect(within(mine).getByRole("button", { name: "Reject" })).toBeDisabled();
+    expect(within(mine).getByRole("button", { name: "Cancel" })).toBeEnabled();
+    expect(within(mine).getByText("you")).toBeInTheDocument();
+
+    const theirs = screen.getByText("request theirs").closest("tr")!;
+    expect(within(theirs).getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(within(theirs).getByRole("button", { name: "Reject" })).toBeEnabled();
+    expect(within(theirs).queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
+  it("says what each action will do", () => {
+    expect(describeApproval({ action: "RESOLVE_DISPUTE", payload: { escrowId: "0199e5c4-6666", outcome: "REFUND" } })).toBe(
+      "Refund disputed escrow 0199e5c4",
+    );
+    expect(describeApproval({ action: "SET_LIMIT", payload: { name: "ESCROW_AMOUNT_MAX", value: 10000000 } })).toBe(
+      "Set ESCROW_AMOUNT_MAX to 100,000 ETB",
+    );
+    expect(describeApproval({ action: "ALLOCATE_RECEIPT", payload: { escrowId: "0199e5c4-6666", transactionId: "DE12ABC345" } })).toBe(
+      "Fund escrow 0199e5c4 from receipt DE12ABC345",
+    );
+  });
+});

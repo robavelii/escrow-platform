@@ -8,11 +8,13 @@ import et.escrow.escrow.OfferNotFoundException
 import et.escrow.escrow.OfferNotOpenException
 import et.escrow.escrow.OfferUnavailableException
 import et.escrow.ops.AlertNotFoundException
+import et.escrow.ops.ApprovalNotApplicableException
 import et.escrow.ops.ApprovalNotFoundException
 import et.escrow.ops.IllegalApprovalException
 import et.escrow.ops.LimitExceededException
 import et.escrow.ops.UnknownApprovalActionException
 import et.escrow.payments.InvalidReferenceException
+import et.escrow.payments.VerifierUnavailableException
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
@@ -61,6 +63,13 @@ class ApiProblems {
             if (e.message.orEmpty().contains("already")) "already-decided" else "same-operator",
             e.message ?: "Not possible for this approval.",
         )
+
+    @ExceptionHandler(ApprovalNotApplicableException::class)
+    fun approvalNotApplicable(e: ApprovalNotApplicableException) =
+        respond(HttpStatus.CONFLICT, "approval-not-applicable", e.message ?: "The action no longer applies.")
+
+    @ExceptionHandler(VerifierUnavailableException::class)
+    fun noVerifier() = respond(HttpStatus.SERVICE_UNAVAILABLE, "verifier-unavailable", "No transaction verifier is configured.")
 
     @ExceptionHandler(UnknownApprovalActionException::class)
     fun unknownAction(e: UnknownApprovalActionException) =

@@ -60,6 +60,12 @@ data class Alert(
     val note: String?,
 )
 
+/** The approved action no longer fits what it acts on (e.g. the escrow moved on since the request). Nothing changed. */
+class ApprovalNotApplicableException(
+    id: UUID,
+    reason: String?,
+) : OpsException("approval $id cannot be carried out: ${reason ?: "the action no longer applies"}")
+
 class AlertNotFoundException(
     id: UUID,
 ) : OpsException("alert $id not found")

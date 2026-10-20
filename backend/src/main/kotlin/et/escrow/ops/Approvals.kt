@@ -81,7 +81,13 @@ class Approvals(
         val handler = handlers[pending.action] ?: throw UnknownApprovalActionException(pending.action)
         decide(id, ApprovalStatus.APPROVED, approver, note)
         val approved = find(id)
-        handler.execute(approved)
+        try {
+            handler.execute(approved)
+        } catch (e: IllegalArgumentException) {
+            throw ApprovalNotApplicableException(id, e.message)
+        } catch (e: IllegalStateException) {
+            throw ApprovalNotApplicableException(id, e.message)
+        }
         audit.record(ENTITY, id.toString(), approver, "APPROVED", after = mapOf("action" to approved.action, "note" to note))
         return approved
     }

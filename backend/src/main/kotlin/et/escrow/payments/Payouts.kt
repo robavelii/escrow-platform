@@ -125,6 +125,25 @@ class PayoutSettlement(
         events.publishEvent(PayoutSettled(intentId, intent.provider, IntentStatus.FAILED))
     }
 
+    /**
+     * A second operator approved [approval]: the UNKNOWN payout was made, with the provider's reference. It is settled as
+     * a provider confirmation would settle it.
+     */
+    @Transactional
+    fun applyExecuted(
+        intentId: UUID,
+        approval: Approval,
+    ): IntentStatus {
+        val intent = intents.lock(intentId)
+        check(intent.status == IntentStatus.UNKNOWN) { "payment intent $intentId is ${intent.status}, not UNKNOWN" }
+        val reference = approval.string("providerReference")
+        check(intent.providerReference == null || intent.providerReference == reference) {
+            "payment intent $intentId already has the provider reference ${intent.providerReference}"
+        }
+        val result = ProviderResult(ProviderStatus.SUCCEEDED, reference, "confirmed by operators, approval ${approval.id}")
+        return apply(intentId, Observation.Answer(result), approval.decidedBy!!)
+    }
+
     private companion object {
         val log = LoggerFactory.getLogger(PayoutSettlement::class.java)
     }
@@ -148,6 +167,39 @@ class PayoutNotExecutedHandler(
     override fun execute(approval: Approval) {
         validate(approval.payload)
         settlement.applyNotExecuted(UUID.fromString(approval.string("intentId")), approval)
+    }
+}
+
+/**
+ * PAYOUT_EXECUTED {intentId, providerReference, evidence}: maker-checker for settling an UNKNOWN payout as paid, when the
+ * provider's own records show the transfer (e.g. the Telebirr receipt for the reference).
+ */
+@Component
+class PayoutExecutedHandler(
+    private val settlement: PayoutSettlement,
+    private val intents: PaymentIntents,
+) : ApprovalHandler {
+    override val action = "PAYOUT_EXECUTED"
+
+    override fun validate(payload: Map<String, Any?>) {
+        val id =
+            (payload["intentId"] as? String)?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                ?: throw IllegalArgumentException("PAYOUT_EXECUTED needs 'intentId'")
+        require((payload["providerReference"] as? String)?.matches(REFERENCE) == true) {
+            "PAYOUT_EXECUTED needs the provider's 'providerReference' (6 to 40 letters and digits)"
+        }
+        require((payload["evidence"] as? String)?.isNotBlank() == true) { "PAYOUT_EXECUTED needs the 'evidence' that the payout was made" }
+        val status = runCatching { intents.find(id).status }.getOrNull()
+        require(status == IntentStatus.UNKNOWN) { "payment intent $id is ${status ?: "not found"}, not UNKNOWN" }
+    }
+
+    override fun execute(approval: Approval) {
+        validate(approval.payload)
+        settlement.applyExecuted(UUID.fromString(approval.string("intentId")), approval)
+    }
+
+    private companion object {
+        val REFERENCE = Regex("^[A-Z0-9]{6,40}$")
     }
 }
 

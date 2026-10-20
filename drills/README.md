@@ -33,9 +33,19 @@ Run in CI on every backend change (`.github/workflows/backend.yml`). Needs Docke
    states, every audit chain head). Then the restored copy is tampered with (an audit event and a ledger entry,
    bypassing the append-only triggers as only a superuser can) and `verify.sql` must report both.
 
-The restore drill proves that a logical backup restores to a consistent, identical database and that `verify.sql`
-notices damage. It is not a point-in-time recovery drill: that needs the staging Postgres with WAL archiving and a
-standby (roadmap 5.1), as does the **primary failover** drill. Both run there, followed by `verify.sql`.
+3. **Primary failover.** A primary and a synchronous standby with staging's configuration
+   (`infra/staging/postgres/`), and the boot jar on staging's two-host database URL paying 40 escrows. Once a few are
+   paid the primary is killed (SIGKILL) and the standby promoted, as `bin/db-failover` does. Passes when no payout
+   that succeeded before the kill is lost (synchronous replication), every escrow is paid exactly once, and
+   `verify.sql` is clean on the new primary. Reports the time from the kill to the first payout on the new primary.
+4. **Point-in-time recovery.** On staging's primary configuration, a base backup is taken as `bin/pg-backup` takes
+   it, escrows are funded, the moment is noted, more are funded. A fresh server restores the backup with staging's
+   `restore-entrypoint.sh` and replays the WAL archive to that moment. Passes when it holds exactly what existed at
+   that moment (ledger, escrow states, audit chain heads), none of what came after, and `verify.sql` is clean.
+
+The drills run Postgres as staging does but in containers on one machine. The same procedures were also run by hand
+on a copy of the staging compose stack (`db-setup` on a database with data, failover, a deploy while failed over,
+`pg-backup`, `db-rebuild`, restore to a moment); on the staging server itself they still need to be run once.
 
 ## Load test: k6 against core-api
 
@@ -77,7 +87,9 @@ backend and Postgres share the same cores, say whether the harness works, not wh
 | 2026-10-20 | Load, 200 + 20 writes/s | Dev container, 4 shared cores, all on one box | ✅ read p99 61 ms, write p99 205 ms, 0 failures |
 | 2026-10-20 | Load, 1,000 + 40 writes/s | same | ✅ once (read p99 75 ms, write p99 107 ms, 1,040 req/s); later runs on the same box failed at 570–740 req/s, the box shared with other work |
 | 2026-10-20 | Load, 2,000 + 80 writes/s | same | ❌ the box saturates at ~1,100 req/s (p99 2.4–4 s). Not a verdict on the target: run on staging hardware |
-| — | Primary failover, PITR restore | Staging (5.1) | ⛔ needs the standby and WAL archiving |
+| 2026-10-20 | Primary failover | Dev container, Testcontainers | ✅ primary killed with 5 paid, none lost; 2 s from the kill to the first payout on the new primary; 40 paid once each, `verify.sql` clean |
+| 2026-10-20 | Point-in-time recovery | Dev container, Testcontainers | ✅ restored to the noted moment: the 10 escrows before it, none of the 10 after, `verify.sql` clean |
+| — | Primary failover, PITR, on the server | Staging | ⬜ run `db-failover`, `db-rebuild` and a restore once there |
 
 The load runs found two problems, fixed with them:
 - Every authenticated request tried to insert its user (`INSERT … ON CONFLICT DO NOTHING`) before reading it: a

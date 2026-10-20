@@ -1,0 +1,59 @@
+"use client";
+
+import { type DependencyList, type ReactNode, useCallback, useEffect, useState } from "react";
+import { problemMessage, useI18n } from "@/i18n/I18n";
+
+/** Loads [load] when [deps] change; `reload` runs it again. */
+export function useLoad<T>(load: () => Promise<T>, deps: DependencyList) {
+  const [state, setState] = useState<{ data?: T; error?: unknown; loading: boolean }>({ loading: true });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const run = useCallback(load, deps);
+  const reload = useCallback(() => {
+    setState((s) => ({ ...s, loading: true }));
+    run().then(
+      (data) => setState({ data, loading: false }),
+      (error: unknown) => setState({ error, loading: false }),
+    );
+  }, [run]);
+  useEffect(reload, [reload]);
+  return { ...state, reload };
+}
+
+/** A button that runs one action at a time and shows why it failed. */
+export function ActionButton(props: { onClick: () => Promise<unknown>; children: ReactNode; kind?: "primary" | "danger" | "plain"; disabled?: boolean }) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  return (
+    <>
+      <button
+        className={props.kind ?? "plain"}
+        disabled={busy || props.disabled}
+        onClick={async () => {
+          setBusy(true);
+          setError(undefined);
+          try {
+            await props.onClick();
+          } catch (e) {
+            setError(problemMessage(t, e));
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? "…" : props.children}
+      </button>
+      {error && <p className="error" role="alert">{error}</p>}
+    </>
+  );
+}
+
+export function Failed({ error, retry }: { error: unknown; retry: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="card">
+      <p className="error" role="alert">{problemMessage(t, error)}</p>
+      <button className="plain" onClick={retry}>{t.retry}</button>
+    </div>
+  );
+}

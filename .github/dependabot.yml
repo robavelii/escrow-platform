@@ -47,3 +47,23 @@ updates:
       # Types for the Node the console builds and tests on (22, as in CI).
       - dependency-name: "@types/node"
         update-types: [version-update:semver-major]
+  - package-ecosystem: npm
+    directory: /apps/web
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: chore
+      include: scope
+    groups:
+      web:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    ignore:
+      # openapi-typescript requires TypeScript 5.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
+      # Types for the Node the app builds and tests on (22, as in CI).
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]

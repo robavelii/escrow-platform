@@ -1,0 +1,56 @@
+name: Back-office console
+
+on:
+  pull_request:
+    paths:
+      - "apps/backoffice/**"
+      - "api/openapi/admin-api.yaml"
+      - ".github/workflows/backoffice.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/backoffice/**"
+      - "api/openapi/admin-api.yaml"
+      - ".github/workflows/backoffice.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backoffice-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Typecheck, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/backoffice
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/backoffice/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+
+      # Types come from admin-api.yaml: a console that drifts from the spec fails to typecheck.
+      - name: Generate the admin-api types
+        run: npm run generate
+
+      - run: npm run typecheck
+
+      - run: npm test
+
+      - run: npx vite build
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: backoffice-dist
+          path: apps/backoffice/dist/
+          retention-days: 7

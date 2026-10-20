@@ -107,7 +107,10 @@ class DepositMatcherProperties {
         // Verification alone funds only up to the cap and while not paused; beyond that the device must have seen the money.
         val corroborated = ctx.recorded?.let { it.allocation == ReceiptAllocation.UNALLOCATED && it.amount == receipt.amount } == true
         assertTrue(corroborated || (receipt.amount <= ctx.verifyOnlyCap && !ctx.verifyOnlyPaused))
-        assertNotEquals(ReceiptAllocation.ESCROW, ctx.recorded?.allocation)
+        assertTrue(
+            ctx.recorded == null || ctx.recorded.allocation == ReceiptAllocation.UNALLOCATED,
+            "never a receipt allocated or returned",
+        )
         assertEquals(EscrowState.AWAITING_DEPOSIT, ctx.escrowState)
         assertEquals(true, receipt.firstConfirmation)
         assertEquals("telebirr", receipt.provider)

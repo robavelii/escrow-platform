@@ -54,10 +54,10 @@ LEFT JOIN LATERAL (
 WHERE last.seq IS DISTINCT FROM h.last_seq OR last.hash IS DISTINCT FROM h.last_hash
 
 UNION ALL
--- Payouts: nobody is paid twice for the same escrow.
-SELECT 'paid_twice', escrow_id::text, format('%s %s intents SUCCEEDED', count(*), kind)
+-- Payouts: nobody is paid twice for the same escrow, and no receipt is returned twice.
+SELECT 'paid_twice', coalesce(escrow_id::text, receipt_transaction_id), format('%s %s intents SUCCEEDED', count(*), kind)
 FROM payment_intents WHERE status = 'SUCCEEDED'
-GROUP BY escrow_id, kind HAVING count(*) > 1
+GROUP BY escrow_id, receipt_transaction_id, kind HAVING count(*) > 1
 
 UNION ALL
 -- Payouts: an escrow's state agrees with its payout.
@@ -77,5 +77,13 @@ SELECT 'payout_state_disagrees', e.id::text, format('escrow %s, intent %s', e.st
 FROM escrows e JOIN payment_intents i ON i.escrow_id = e.id AND i.status IN ('SUBMITTED', 'UNKNOWN')
 WHERE (i.status = 'UNKNOWN' AND e.state NOT IN ('PAYOUT_UNKNOWN', 'REFUND_UNKNOWN'))
    OR (i.status = 'SUBMITTED' AND e.state NOT IN ('PAYOUT_IN_FLIGHT', 'REFUND_IN_FLIGHT'))
+
+UNION ALL
+-- Returns: a receipt is marked RETURN exactly while it has a return that did not fail.
+SELECT 'return_state_disagrees', r.transaction_id, format('receipt %s, %s live returns', r.allocation, count(i.id))
+FROM telebirr_receipts r
+LEFT JOIN payment_intents i ON i.receipt_transaction_id = r.transaction_id AND i.kind = 'RETURN' AND i.status <> 'FAILED'
+GROUP BY r.transaction_id, r.allocation
+HAVING (r.allocation = 'RETURN') <> (count(i.id) = 1) OR count(i.id) > 1
 
 ORDER BY 1, 2;

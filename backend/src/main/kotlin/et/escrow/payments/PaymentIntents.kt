@@ -5,6 +5,7 @@ import et.escrow.shared.Ids
 import et.escrow.shared.Money
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Service
+import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 import java.sql.ResultSet
 import java.sql.Timestamp
@@ -40,16 +41,25 @@ class PaymentIntents(
             throw ProviderCannotPayException(payout.provider, payout.destination, payout.amount)
         }
         val id = ids.next()
+        val returning = payout.kind == PayoutKind.RETURN
+        val conflict =
+            if (returning) {
+                "(receipt_transaction_id) WHERE kind = 'RETURN' AND status <> 'FAILED'"
+            } else {
+                "(escrow_id, kind) WHERE status <> 'FAILED'"
+            }
         val inserted =
             jdbc
                 .sql(
                     """
-                    INSERT INTO payment_intents (id, escrow_id, kind, amount, provider, destination, status, created_by)
-                    VALUES (:id, :escrow, :kind, :amount, :provider, :destination, 'PENDING', :createdBy)
-                    ON CONFLICT (escrow_id, kind) WHERE status <> 'FAILED' DO NOTHING
+                    INSERT INTO payment_intents
+                        (id, escrow_id, receipt_transaction_id, kind, amount, provider, destination, status, created_by)
+                    VALUES (:id, :escrow, :receipt, :kind, :amount, :provider, :destination, 'PENDING', :createdBy)
+                    ON CONFLICT $conflict DO NOTHING
                     """.trimIndent(),
                 ).param("id", id)
                 .param("escrow", payout.escrowId)
+                .param("receipt", payout.receiptTransactionId)
                 .param("kind", payout.kind.name)
                 .param("amount", payout.amount.centimes)
                 .param("provider", payout.provider)
@@ -57,9 +67,12 @@ class PaymentIntents(
                 .param("createdBy", actor)
                 .update()
         if (inserted == 0) {
-            val live = findLive(payout.escrowId, payout.kind) ?: error("live ${payout.kind} intent for ${payout.escrowId} vanished")
+            val owner: Any = payout.escrowId ?: "receipt ${payout.receiptTransactionId}"
+            val live =
+                (if (returning) liveReturn(payout.receiptTransactionId!!) else findLive(payout.escrowId!!, payout.kind))
+                    ?: error("live ${payout.kind} intent for $owner vanished")
             if (live.amount != payout.amount || live.provider != payout.provider || live.destination != payout.destination) {
-                throw PayoutConflictException(payout.escrowId, payout.kind)
+                throw PayoutConflictException(owner, payout.kind)
             }
             return live
         }
@@ -87,6 +100,42 @@ class PaymentIntents(
             .sql("SELECT * FROM payment_intents WHERE escrow_id = :escrow AND kind = :kind AND status <> 'FAILED'")
             .param("escrow", escrowId)
             .param("kind", kind.name)
+            .query { rs, _ -> rs.toIntent() }
+            .optional()
+            .orElse(null)
+
+    /** The RETURN of [transactionId] that is not FAILED, if any. There is at most one. */
+    @Transactional(readOnly = true)
+    fun liveReturn(transactionId: String): PaymentIntent? =
+        jdbc
+            .sql("SELECT * FROM payment_intents WHERE receipt_transaction_id = :txn AND kind = 'RETURN' AND status <> 'FAILED'")
+            .param("txn", transactionId)
+            .query { rs, _ -> rs.toIntent() }
+            .optional()
+            .orElse(null)
+
+    /** Every RETURN, newest first, at most [limit]. */
+    @Transactional(readOnly = true)
+    fun returns(limit: Int): List<PaymentIntent> =
+        jdbc
+            .sql("SELECT * FROM payment_intents WHERE kind = 'RETURN' ORDER BY created_at DESC, id LIMIT :limit")
+            .param("limit", limit)
+            .query { rs, _ -> rs.toIntent() }
+            .list()
+
+    /** Locks the oldest PENDING RETURN not in [skipped] (SKIP LOCKED: parallel workers never take the same one). */
+    @Transactional(propagation = Propagation.MANDATORY)
+    fun claimPendingReturn(skipped: Set<UUID>): PaymentIntent? =
+        jdbc
+            .sql(
+                """
+                SELECT * FROM payment_intents
+                WHERE kind = 'RETURN' AND status = 'PENDING' AND id NOT IN (:skipped)
+                ORDER BY created_at, id
+                LIMIT 1
+                FOR UPDATE SKIP LOCKED
+                """.trimIndent(),
+            ).param("skipped", skipped + NONE)
             .query { rs, _ -> rs.toIntent() }
             .optional()
             .orElse(null)
@@ -263,7 +312,8 @@ class PaymentIntents(
     /** Audit view of an intent. The destination is left out: it holds a phone or account number. */
     private fun snapshot(intent: PaymentIntent) =
         buildMap<String, Any> {
-            put("escrowId", intent.escrowId.toString())
+            intent.escrowId?.let { put("escrowId", it.toString()) }
+            intent.receiptTransactionId?.let { put("receiptTransactionId", it) }
             put("kind", intent.kind.name)
             put("amount", intent.amount.toPlainString())
             put("provider", intent.provider)
@@ -286,9 +336,13 @@ class PaymentIntents(
             createdAt = getTimestamp("created_at").toInstant(),
             submittedAt = getTimestamp("submitted_at")?.toInstant(),
             completedAt = getTimestamp("completed_at")?.toInstant(),
+            receiptTransactionId = getString("receipt_transaction_id"),
         )
 
     companion object {
         const val ENTITY = "payment_intent"
+
+        /** Keeps `NOT IN (:skipped)` valid when nothing is skipped. */
+        private val NONE = UUID(0, 0)
     }
 }

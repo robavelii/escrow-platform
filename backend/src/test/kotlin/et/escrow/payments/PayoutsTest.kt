@@ -63,6 +63,7 @@ class PayoutsTest
         private val flags: SystemFlags,
         private val limits: Limits,
         private val settlement: PayoutSettlement,
+        private val returns: ReceiptReturns,
     ) {
         private val tag = Ids.newId().toString().takeLast(12)
         private val buyer = "user:buyer-$tag"
@@ -420,6 +421,7 @@ class PayoutsTest
                 PayoutWorker(
                     tx,
                     escrows,
+                    returns,
                     intents,
                     PaymentProviders(emptyList()),
                     settlement,

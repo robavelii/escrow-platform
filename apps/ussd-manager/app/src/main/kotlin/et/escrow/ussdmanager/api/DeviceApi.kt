@@ -293,7 +293,7 @@ class DeviceApi(
             if (it.code !in 200..299) throw unexpected(it)
         }
 
-    private fun json(response: Response) = JSONObject(response.body?.string() ?: throw DeviceApiException("empty response"))
+    private fun json(response: Response) = JSONObject(response.body.string().ifEmpty { throw DeviceApiException("empty response") })
 
     private fun problemType(response: Response): String =
         runCatching {

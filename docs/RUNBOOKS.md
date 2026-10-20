@@ -50,7 +50,6 @@ transaction reference that needs a person. The escrow is `DEPOSIT_REVIEW`.
      amount, the evidence (the wallet's Telebirr history, or the Verify.ET lookup showing it reached our wallet) and
      this escrow's ID. A second operator approves; the receipt is recorded and funds the escrow.
 
-Not yet supported: returning unallocated money from the console. It needs an engineer for now.
 
 ### Disputes
 
@@ -63,8 +62,20 @@ A party said something went wrong after the deposit. The escrow is `DISPUTED` an
 ### Unallocated receipts
 
 Money in one of our wallets that funded nothing (alert `UNALLOCATED_RECEIPT`). Find the escrow it was meant for: the
-amount, the sender's number and the time usually match a waiting escrow or one in deposit review. *Allocate* it (second
-operator), or leave it for the refund process.
+amount, the sender's number and the time usually match a waiting escrow or one in deposit review. Then either:
+
+- *Allocate* it to that escrow (second operator); or
+- *Return* it to whoever paid it, when it funds nothing (the wrong amount, a cancelled deal). The credit SMS hides the
+  sender's number, so take the number from the payer and check it against evidence: their Telebirr receipt for this
+  transaction, or the wallet's history. A second operator approves, and the payment phone pays the whole amount back
+  from the wallet it came into. Follow it on the Returns page.
+
+### Returns
+
+Unallocated receipts being paid back. A return that **failed** (alert `RECEIPT_RETURN_FAILED`, e.g. the number is not a
+Telebirr account) is back among the unallocated receipts: check the number and decide again. One that is **UNKNOWN** is
+settled like an UNKNOWN payout: *Paid* with the transaction ID, or *Not paid* with the wallet history; either needs a
+second operator. Never send the money again by hand.
 
 ## Alerts
 
@@ -78,6 +89,7 @@ Acknowledge an alert only once its cause is handled, with a note saying what was
 | `WALLET_SURPLUS` (warning) | More money than the ledger knows, for over 2 hours. Usually an unrecorded deposit. | Check unallocated receipts and deposit review; find the credit in the wallet's history and *Record a receipt* for it. |
 | `DEPOSIT_UNCORROBORATED` | A credit SMS no pair of balance checks confirmed in time. Nothing was recorded. | Check the phone's balance and Telebirr history. Spoofed: nothing to do. Real: the wallet now holds money the ledger lacks (a `WALLET_SURPLUS` follows). *Record a receipt* (unallocated receipts queue) with the transaction ID, amount and evidence, and the escrow's ID if it was a deposit; a second operator approves. |
 | `CREDIT_WITHOUT_TRANSACTION` | A credit SMS without a transaction ID. | Read the SMS on the phone; treat as unallocated money. |
+| `RECEIPT_RETURN_FAILED` | Returning an unallocated receipt failed; it is unallocated again. | Check the payer's number (Returns), then return or allocate it again. |
 | `DEVICE_PAYOUT_UNVERIFIED`, `DEVICE_PAYOUT_CONTRADICTION`, `DEVICE_RESULT_CONFLICT`, `DEVICE_PAYOUT_AMBIGUOUS_SMS` | The phone's report of a payout does not match the evidence (Verify.ET, the debit SMS). | Treat the payout as UNKNOWN until the evidence agrees. If the phone may be compromised, pause payouts and quarantine it. |
 | `DEVICE_PAYOUT_FEE_UNKNOWN`, `DEVICE_PAYOUT_FEE_OVER_RESERVE` | Telebirr's fee could not be read, or was more than reserved. | Read the debit SMS; tell engineering if the tariff changed. |
 

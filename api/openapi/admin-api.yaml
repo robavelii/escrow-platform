@@ -41,6 +41,8 @@ tags:
     description: Kill switches, limits and alerts.
   - name: devices
     description: The payment phones.
+  - name: verify-et
+    description: Checking a Telebirr transaction against the provider's own receipt.
 paths:
   /admin/v1/me:
     get:
@@ -174,6 +176,50 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /admin/v1/escrows/{escrowId}/reject-deposit:
+    post:
+      operationId: rejectDeposit
+      tags: [escrows]
+      summary: Turn down a deposit under review, cancelling the escrow
+      description: |
+        For an escrow in `DEPOSIT_REVIEW`. No money moves: a receipt that did arrive stays in the unallocated queue
+        until it is returned to the payer. Funding the escrow instead is `ALLOCATE_RECEIPT`, with a second operator.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/EscrowId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Reason'
+            example:
+              reason: The buyer sent 4,000 ETB of 5,000 and asked to cancel.
+      responses:
+        '200':
+          description: The escrow, now cancelled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowSummary'
+              example:
+                escrowId: 0199e5c4-6666-7f70-8b9c-1d2e3f4a5b6c
+                state: CANCELLED
+                buyerId: user:0199e5c4-7a3e-7c41-9d2a-5b8f1e6a2c10
+                sellerId: user:0199e5c4-7b4f-7d52-8e3b-6c9f2a7b3d21
+                amount: {minor: '500000', currency: ETB}
+                deposit: {minor: '500000', currency: ETB}
+                description: Used Samsung A54, 128 GB, boxed
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /admin/v1/escrows/{escrowId}/ledger:
     get:
       operationId: getEscrowLedger
@@ -264,9 +310,19 @@ paths:
       tags: [approvals]
       summary: Ask a second operator to approve an action
       description: |
-        Actions: `SET_FLAG` {key, enabled}, `SET_LIMIT` {name, value}, `PAYOUT_NOT_EXECUTED`, `ASSIGN_PAYOUT_DEVICE`
-        {wallet, deviceId}, `RELEASE_DEVICE`, `ABANDON_DEVICE_COMMAND`. The payload is checked now; the action runs only
-        when another operator approves.
+        Actions:
+
+        - `SET_FLAG` {key, enabled}, `SET_LIMIT` {name, value}
+        - `RESOLVE_DISPUTE` {escrowId, outcome: `RELEASE` | `REFUND`}: the approval's reason is recorded with it.
+        - `PAYOUT_EXECUTED` {intentId, providerReference, evidence}: an `UNKNOWN` payout was made; it settles as paid.
+        - `PAYOUT_NOT_EXECUTED` {intentId, evidence}: an `UNKNOWN` payout was not made; the escrow can be paid again.
+        - `ALLOCATE_RECEIPT` {transactionId, escrowId}: an unallocated receipt funds a waiting escrow. It must be the
+          deposit, or the unique device amount that escrow was given.
+        - `ASSIGN_PAYOUT_DEVICE` {wallet, deviceId}, `RELEASE_DEVICE`, `ABANDON_DEVICE_COMMAND`
+
+        The payload, and that the action fits the escrow or payout as it is now, are checked at once; the action runs
+        only when another operator approves. If what it acts on has moved on by then, approving fails with
+        `approval-not-applicable` and nothing changes.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -488,6 +544,70 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /admin/v1/verify-et/lookups:
+    post:
+      operationId: lookUpReceipt
+      tags: [verify-et]
+      summary: Look up a Telebirr transaction on Verify.ET
+      description: |
+        The provider's receipt for a transaction ID, and whether our ledger has recorded it. Uses a Verify.ET credit,
+        and is audited under the operator. It decides nothing: acting on it is a separate request. Refused with `503`
+        when no verifier is configured; `UNAVAILABLE` when Verify.ET is switched off or does not answer.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReceiptLookupRequest'
+            example:
+              reference: DE12ABC345
+      responses:
+        '200':
+          $ref: '#/components/responses/ReceiptLookup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/VerifierUnavailable'
+  /admin/v1/verify-et/lookups/{lookupId}/poll:
+    post:
+      operationId: pollReceiptLookup
+      tags: [verify-et]
+      summary: Ask again about a lookup Verify.ET queued
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: lookupId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          example: 0199e5c4-dddd-7e5f-8a6b-7c8d9e0f1a2b
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReceiptLookupPoll'
+            example:
+              reference: DE12ABC345
+              requestId: req_01JABCDEF
+      responses:
+        '200':
+          $ref: '#/components/responses/ReceiptLookup'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/VerifierUnavailable'
   /admin/v1/devices:
     get:
       operationId: listDevices
@@ -724,6 +844,57 @@ components:
       required: [reason]
       properties:
         reason: {type: string, minLength: 1, maxLength: 2000}
+    ReceiptLookupRequest:
+      type: object
+      additionalProperties: false
+      required: [reference]
+      properties:
+        reference: {type: string, pattern: '^[A-Z0-9]{6,40}$'}
+    ReceiptLookupPoll:
+      type: object
+      additionalProperties: false
+      required: [reference, requestId]
+      properties:
+        reference: {type: string, pattern: '^[A-Z0-9]{6,40}$'}
+        requestId: {type: string, minLength: 1, maxLength: 200}
+    ReceiptLookup:
+      type: object
+      required: [lookupId, status]
+      properties:
+        lookupId: {type: string, format: uuid}
+        status:
+          type: string
+          enum: [VERIFIED, NOT_VERIFIED, QUEUED, UNAVAILABLE]
+        reason:
+          type: string
+          description: Why it is not verified or unavailable.
+        requestId:
+          type: string
+          description: For QUEUED, what to poll with.
+        pollAfterSeconds: {type: integer, format: int32}
+        receipt:
+          type: object
+          description: For VERIFIED, the provider's receipt. Holds personal data; do not copy it elsewhere.
+          required: [reference, amount, transactionTime]
+          properties:
+            reference: {type: string}
+            amount: {$ref: '#/components/schemas/Money'}
+            receiverAccount: {type: string}
+            receiverName: {type: string}
+            senderName: {type: string}
+            transactionTime: {type: string, format: date-time}
+            firstConfirmation: {type: boolean}
+            receiverMatched: {type: boolean}
+        recorded:
+          type: object
+          description: Our ledger's record of this transaction, if any.
+          required: [wallet, amount, recordedBy, allocation]
+          properties:
+            wallet: {type: string}
+            amount: {$ref: '#/components/schemas/Money'}
+            recordedBy: {type: string, enum: [DEVICE, REFERENCE]}
+            allocation: {type: string, enum: [ESCROW, UNALLOCATED]}
+            escrowId: {type: string, format: uuid}
     Controls:
       type: object
       required: [flags, limits]
@@ -861,6 +1032,39 @@ components:
               - {key: payouts_paused, enabled: true, safeValue: true}
             limits:
               - {name: ESCROW_AMOUNT_MAX, value: {minor: '10000000', currency: ETB}}
+    ReceiptLookup:
+      description: What Verify.ET said, and what our ledger has.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ReceiptLookup'
+          example:
+            lookupId: 0199e5c4-dddd-7e5f-8a6b-7c8d9e0f1a2b
+            status: VERIFIED
+            receipt:
+              reference: DE12ABC345
+              amount: {minor: '500000', currency: ETB}
+              receiverAccount: 2519****0002
+              receiverName: Escrow Wallet
+              transactionTime: '2026-10-15T09:30:00Z'
+              firstConfirmation: false
+              receiverMatched: true
+            recorded:
+              wallet: main
+              amount: {minor: '500000', currency: ETB}
+              recordedBy: DEVICE
+              allocation: UNALLOCATED
+    VerifierUnavailable:
+      description: No transaction verifier is configured (`verifier-unavailable`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: urn:escrow:problem:verifier-unavailable
+            title: verifier unavailable
+            status: 503
+            detail: No transaction verifier is configured.
     BadRequest:
       description: The body is not what this operation takes (`malformed`), or a header is missing or invalid.
       content:
@@ -884,7 +1088,9 @@ components:
             status: 404
             detail: No such approval.
     Conflict:
-      description: Not possible now, e.g. approving your own request (`same-operator`) or deciding twice (`already-decided`).
+      description: |
+        Not possible now: approving your own request (`same-operator`), deciding twice (`already-decided`), an approved
+        action that no longer fits (`approval-not-applicable`), or an escrow in the wrong state (`illegal-transition`).
       content:
         application/problem+json:
           schema:

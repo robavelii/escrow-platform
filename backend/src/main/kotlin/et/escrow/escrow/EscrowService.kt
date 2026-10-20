@@ -215,6 +215,14 @@ class EscrowService(
         reason: String,
     ) = transition(lock(escrowId), EscrowEvent.DEPOSIT_MISMATCH, actor, mapOf("reason" to reason))
 
+    /** An operator turns down a deposit under review: the escrow is cancelled. Money that did arrive stays unallocated. */
+    @Transactional
+    fun rejectDeposit(
+        escrowId: UUID,
+        operator: String,
+        reason: String,
+    ) = transition(lock(escrowId), EscrowEvent.DEPOSIT_REJECTED, operator, mapOf("reason" to reason))
+
     @Transactional
     fun markDelivered(
         escrowId: UUID,

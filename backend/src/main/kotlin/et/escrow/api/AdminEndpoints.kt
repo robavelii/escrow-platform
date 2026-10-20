@@ -4,6 +4,7 @@ import et.escrow.api.contract.admin.ApprovalsApi
 import et.escrow.api.contract.admin.ControlsApi
 import et.escrow.api.contract.admin.DevicesApi
 import et.escrow.api.contract.admin.QueuesApi
+import et.escrow.api.contract.admin.VerifyEtApi
 import et.escrow.api.contract.admin.model.Alert
 import et.escrow.api.contract.admin.model.AlertList
 import et.escrow.api.contract.admin.model.Approval
@@ -29,6 +30,11 @@ import et.escrow.api.contract.admin.model.PayoutListItemsInner
 import et.escrow.api.contract.admin.model.Reason
 import et.escrow.api.contract.admin.model.ReceiptList
 import et.escrow.api.contract.admin.model.ReceiptListItemsInner
+import et.escrow.api.contract.admin.model.ReceiptLookup
+import et.escrow.api.contract.admin.model.ReceiptLookupPoll
+import et.escrow.api.contract.admin.model.ReceiptLookupReceipt
+import et.escrow.api.contract.admin.model.ReceiptLookupRecorded
+import et.escrow.api.contract.admin.model.ReceiptLookupRequest
 import et.escrow.audit.AuditTrail
 import et.escrow.escrow.EscrowService
 import et.escrow.escrow.EscrowView
@@ -41,6 +47,8 @@ import et.escrow.ops.SystemFlag
 import et.escrow.ops.SystemFlags
 import et.escrow.payments.DepositClaims
 import et.escrow.payments.PaymentIntents
+import et.escrow.payments.ReceiptLookups
+import et.escrow.payments.VerificationOutcome
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.RestController
@@ -69,11 +77,13 @@ class AdminEndpoints(
     private val flags: SystemFlags,
     private val limits: Limits,
     private val alerts: Alerts,
+    private val lookups: ReceiptLookups,
 ) : QueuesApi,
     AdminEscrowsApi,
     ApprovalsApi,
     ControlsApi,
-    DevicesApi {
+    DevicesApi,
+    VerifyEtApi {
     // Queues -----------------------------------------------------------------------------------------------------------
 
     override fun listUnknownPayouts(): ResponseEntity<PayoutList> =
@@ -146,6 +156,13 @@ class AdminEndpoints(
         )
     }
 
+    /** One operator may turn a deposit down: nothing moves, and money that did arrive stays unallocated. */
+    override fun rejectDeposit(
+        idempotencyKey: String,
+        escrowId: UUID,
+        reason: Reason,
+    ): ResponseEntity<EscrowSummary> = ResponseEntity.ok(summary(escrows.rejectDeposit(escrowId, users.current().actor, reason(reason))))
+
     override fun getAuditTrail(
         entityType: String,
         entityId: String,
@@ -212,7 +229,7 @@ class AdminEndpoints(
     ): ResponseEntity<Controls> {
         val flag =
             SystemFlag.entries.firstOrNull { it.key == key } ?: throw ApiProblem(HttpStatus.NOT_FOUND, "not-found", "No such flag.")
-        flags.makeSafe(flag, users.current().actor, reason.reason.trim())
+        flags.makeSafe(flag, users.current().actor, reason(reason))
         return ResponseEntity.ok(controls())
     }
 
@@ -262,6 +279,32 @@ class AdminEndpoints(
                 },
             ),
         )
+
+    // Verify.ET -------------------------------------------------------------------------------------------------------
+
+    override fun lookUpReceipt(
+        idempotencyKey: String,
+        receiptLookupRequest: ReceiptLookupRequest,
+    ): ResponseEntity<ReceiptLookup> =
+        ResponseEntity.ok(lookup(lookups.lookup(reference(receiptLookupRequest.reference), users.current().actor)))
+
+    override fun pollReceiptLookup(
+        idempotencyKey: String,
+        lookupId: UUID,
+        receiptLookupPoll: ReceiptLookupPoll,
+    ): ResponseEntity<ReceiptLookup> =
+        ResponseEntity.ok(
+            lookup(
+                lookups.poll(lookupId, reference(receiptLookupPoll.reference), receiptLookupPoll.requestId, users.current().actor),
+            ),
+        )
+
+    private fun reason(reason: Reason) =
+        reason.reason.trim().takeIf { it.isNotEmpty() } ?: throw ApiProblem(HttpStatus.BAD_REQUEST, "malformed", "A reason is required.")
+
+    private fun reference(value: String) =
+        value.takeIf { REFERENCE.matches(it) }
+            ?: throw ApiProblem(HttpStatus.BAD_REQUEST, "malformed", "A transaction reference is 6 to 40 upper-case letters and digits.")
 
     /** A payload the action does not take: handlers check it with `require` and the approval's typed getters. */
     private fun <T> invalidApproval(call: () -> T): T =
@@ -328,5 +371,55 @@ class AdminEndpoints(
             note = alert.note,
         )
 
+    private fun lookup(found: et.escrow.payments.ReceiptLookup): ReceiptLookup {
+        val recorded =
+            found.recorded?.let {
+                ReceiptLookupRecorded(
+                    it.wallet,
+                    money(it.amount),
+                    ReceiptLookupRecorded.RecordedBy.valueOf(it.recordedBy.name),
+                    ReceiptLookupRecorded.Allocation.valueOf(it.allocation.name),
+                    it.escrowId,
+                )
+            }
+        return when (val outcome = found.outcome) {
+            is VerificationOutcome.Verified ->
+                with(outcome.evidence) {
+                    ReceiptLookup(
+                        found.lookupId,
+                        ReceiptLookup.Status.VERIFIED,
+                        receipt =
+                            ReceiptLookupReceipt(
+                                reference = reference,
+                                amount = money(amount),
+                                transactionTime = transactionTime,
+                                receiverAccount = receiverAccount,
+                                receiverName = receiverName,
+                                senderName = senderName,
+                                firstConfirmation = firstConfirmation,
+                                receiverMatched = settlementMatch?.matched,
+                            ),
+                        recorded = recorded,
+                    )
+                }
+            is VerificationOutcome.NotVerified ->
+                ReceiptLookup(found.lookupId, ReceiptLookup.Status.NOT_VERIFIED, reason = outcome.reason, recorded = recorded)
+            is VerificationOutcome.Queued ->
+                ReceiptLookup(
+                    found.lookupId,
+                    ReceiptLookup.Status.QUEUED,
+                    requestId = outcome.requestId,
+                    pollAfterSeconds = outcome.pollAfter?.seconds?.toInt(),
+                    recorded = recorded,
+                )
+            is VerificationOutcome.Unavailable ->
+                ReceiptLookup(found.lookupId, ReceiptLookup.Status.UNAVAILABLE, reason = outcome.reason, recorded = recorded)
+        }
+    }
+
     private fun money(money: DomainMoney) = ApiMoney(money.centimes.toString(), ApiMoney.Currency.ETB)
+
+    private companion object {
+        val REFERENCE = Regex("^[A-Z0-9]{6,40}$")
+    }
 }

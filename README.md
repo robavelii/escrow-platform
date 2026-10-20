@@ -7,6 +7,7 @@ Escrow platform for Ethiopia: a double-entry ledger and escrow state machine wit
 | Path | What |
 |---|---|
 | `backend/` | Core API and workers (Kotlin, Spring Boot, Spring Modulith, PostgreSQL) |
+| `apps/backoffice/` | Operator console on admin-api (React, Refine) |
 | `apps/ussd-manager/` | Internal Telebirr USSD Manager (native Android, Kotlin) |
 | `infra/` | Local development stack (Docker Compose) |
 | `docs/` | Architecture and implementation plans |

@@ -3,9 +3,13 @@
 name: escrow
 
 services:
+  # The primary (postgres/primary.conf): synchronous replication to postgres-standby, every WAL segment archived to
+  # /opt/escrow/wal-archive for point-in-time recovery. Its data volume is the one staging always had.
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped
+    entrypoint: ["/bin/sh", "/etc/postgresql/primary-entrypoint.sh"]
+    command: ["postgres", "-c", "config_file=/etc/postgresql/primary.conf"]
     environment:
       POSTGRES_DB: escrow
       POSTGRES_USER: escrow_migrator
@@ -13,24 +17,53 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in /opt/escrow/.env}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./postgres:/etc/postgresql:ro
+      - ./wal-archive:/wal-archive
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U escrow_migrator -d escrow"]
       interval: 5s
       timeout: 3s
       retries: 10
 
+  # A hot standby of the primary, cloned on first start (postgres/standby-entrypoint.sh). Every commit waits for it.
+  # Fail over with bin/db-failover (README.md, "Database").
+  postgres-standby:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    user: postgres
+    entrypoint: ["/bin/sh", "/etc/postgresql/standby-entrypoint.sh"]
+    environment:
+      PRIMARY_HOST: postgres
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?set in /opt/escrow/.env}
+    volumes:
+      - pgstandby:/var/lib/postgresql/data
+      - ./postgres:/etc/postgresql:ro
+      - ./wal-archive:/wal-archive
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U escrow_migrator -d escrow"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
   backend:
     image: escrow-backend:current
     restart: unless-stopped
     depends_on:
+      # Not required: after a failover the fenced primary never becomes healthy, and the backend uses the standby.
       postgres:
         condition: service_healthy
+        required: false
     # Optional per-server overrides (wallet ids, attestation digests, ...), never committed.
     env_file:
       - path: backend.env
         required: false
     environment:
-      DB_URL: jdbc:postgresql://postgres:5432/escrow
+      # Both servers: the driver connects to whichever is primary, so after a failover the backend follows it.
+      DB_URL: jdbc:postgresql://postgres:5432,postgres-standby:5432/escrow?targetServerType=primary
       SPRING_PROFILES_ACTIVE: staging
       SPRING_DATASOURCE_USERNAME: escrow_migrator
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?set in /opt/escrow/.env}
@@ -44,3 +77,4 @@ services:
 
 volumes:
   pgdata:
+  pgstandby:

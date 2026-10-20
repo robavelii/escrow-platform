@@ -19,6 +19,8 @@ if [ ! -s "$PGDATA/PG_VERSION" ]; then
   # Identify as standby1 to the primary's synchronous_standby_names.
   echo "primary_conninfo = 'host=$PRIMARY_HOST user=replicator password=$REPLICATION_PASSWORD application_name=standby1'" \
     >> "$PGDATA/postgresql.auto.conf"
+  # Archiving as the primary does (it starts only if this one is promoted), so a new primary's WAL is archived too.
+  echo "include '/etc/postgresql/archive.conf'" >> "$PGDATA/postgresql.conf"
   chmod 0700 "$PGDATA"
 fi
 

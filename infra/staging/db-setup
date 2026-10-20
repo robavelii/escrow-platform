@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Bring up the staging database pair (README.md, "Database"); installed as /opt/escrow/bin/db-setup and run by
+# setup-server.sh. The primary with its replication settings, the replicator role, the standby, and only once the
+# standby streams, synchronous commit: turned on earlier, every commit would wait for a standby that is not there.
+# Idempotent.
+set -euo pipefail
+
+cd "${ESCROW_ROOT:-/opt/escrow}"
+psql() { docker compose exec -T postgres psql -U escrow_migrator -d escrow -v ON_ERROR_STOP=1 -qtA "$@"; }
+streaming() {
+    [[ $(psql -c "SELECT count(*) FROM pg_stat_replication WHERE application_name = 'standby1' AND state = 'streaming'") == 1 ]]
+}
+
+[[ -e postgres/primary.fenced ]] && { echo "db-setup: failed over; run bin/db-rebuild" >&2; exit 1; }
+docker compose up -d --wait postgres
+psql -v password="$(sed -n 's/^REPLICATION_PASSWORD=//p' .env)" <postgres/replication.sql
+docker compose up -d --wait postgres-standby
+for _ in $(seq 60); do streaming && break; sleep 2; done
+streaming || { echo "db-setup: the standby is not streaming; synchronous commit left off" >&2; exit 1; }
+psql <postgres/synchronous.sql >/dev/null
+psql -c "SELECT 'db-setup: standby ' || sync_state FROM pg_stat_replication WHERE application_name = 'standby1'"

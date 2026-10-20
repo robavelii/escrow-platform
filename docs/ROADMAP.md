@@ -104,7 +104,9 @@ These start only after the demo, once the web app (4.6) has run with real users.
 
 Details are in [`VERIFY_ET_PLAN.md`](VERIFY_ET_PLAN.md) §10.
 
-- [ ] Verify.ET account. Confirm the Starter plan allows API keys.
+- [ ] Verify.ET account. Confirm the Starter plan allows API keys. i have added verify.et api key on the server or .env check that if its misisng i will add it up
 - [ ] API key scoped to `verification:read` and `verification:write`, stored in the secret store as `VERIFY_ET_API_KEY`. Never put it in the repo or in chat.
 - [ ] Escrow Telebirr wallet registered under the account's bank accounts
 - [ ] `verify_only_cap` decided (default 2,000 ETB)
+- [ ] we will use afrommessage for otps here is the doc: https://www.afromessage.com/developers I will share relavant api key to test it out
+- [ ] we need final comprehensive manual(doc) of the complete steps and workflows of the system to test every item end to end. And deployment procedures

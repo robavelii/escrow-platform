@@ -14,14 +14,25 @@ ci_key=${1:-}
 
 ssh "$host" 'set -e
     sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 755 /opt/escrow /opt/escrow/bin
-    if [ ! -f /opt/escrow/.env ]; then
-        (umask 077; printf "POSTGRES_PASSWORD=%s\n" "$(openssl rand -hex 24)" >/opt/escrow/.env)
-    fi
+    sudo install -d -o 70 -g 70 -m 700 /opt/escrow/wal-archive
+    install -d -m 700 /opt/escrow/backups
+    install -d -m 755 /opt/escrow/postgres
+    (umask 077; touch /opt/escrow/.env)
+    for var in POSTGRES_PASSWORD REPLICATION_PASSWORD; do
+        grep -q "^$var=" /opt/escrow/.env || printf "%s=%s\n" "$var" "$(openssl rand -hex 24)" >>/opt/escrow/.env
+    done
     [ -f /opt/escrow/backend.env ] || install -m 600 /dev/null /opt/escrow/backend.env'
 
 scp -q "$here/compose.yml" "$here/Dockerfile" "$host:/opt/escrow/"
-scp -q "$here/receive-deploy" "$host:/opt/escrow/bin/receive-deploy"
-ssh "$host" 'chmod 755 /opt/escrow/bin/receive-deploy'
+scp -q "$here"/{receive-deploy,db-setup,db-failover,db-rebuild,pg-backup} "$host:/opt/escrow/bin/"
+scp -q "$here"/postgres/* "$host:/opt/escrow/postgres/"
+ssh "$host" 'chmod 755 /opt/escrow/bin/*'
+
+# The database pair (README.md, "Database"), then the nightly base backup.
+ssh "$host" 'set -e
+    /opt/escrow/bin/db-setup
+    echo "17 2 * * * $(id -un) /opt/escrow/bin/pg-backup >>/opt/escrow/backups/pg-backup.log 2>&1" |
+        sudo tee /etc/cron.d/escrow-pg-backup >/dev/null'
 
 # The site file on the shared Caddy. Every app's sites load together, so a file Caddy rejects is
 # put back; a failed reload keeps the running config, and the other sites keep serving throughout.

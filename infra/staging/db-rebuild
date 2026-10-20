@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# After bin/db-failover, put the pair back (README.md, "Database"); installed as /opt/escrow/bin/db-rebuild. The primary
+# is re-cloned from postgres-standby while the backend is stopped (minutes at staging's size), takes over, the fence is
+# lifted, and the standby is re-cloned from it by bin/db-setup. Until the fence is lifted the old primary cannot start,
+# so a failure part way leaves postgres-standby as the primary, untouched: start the backend again and look.
+set -euo pipefail
+
+cd "${ESCROW_ROOT:-/opt/escrow}"
+data=/var/lib/postgresql/data
+
+[[ -e postgres/primary.fenced ]] || { echo "db-rebuild: not failed over (no postgres/primary.fenced)" >&2; exit 1; }
+[[ $(docker compose exec -T postgres-standby psql -U escrow_migrator -d escrow -tAc "SELECT pg_is_in_recovery()") == f ]] ||
+    { echo "db-rebuild: postgres-standby is not the primary" >&2; exit 1; }
+
+# The fenced primary may be in a restart loop (a deploy's `docker compose up` starts it); stop it for the copy.
+docker compose stop backend postgres
+docker compose run --rm --no-deps -T -e PGPASSWORD="$(sed -n 's/^REPLICATION_PASSWORD=//p' .env)" \
+    --entrypoint sh postgres -euc "
+        rm -rf $data/*
+        pg_basebackup -h postgres-standby -U replicator -D $data -X stream -c fast
+        chown -R postgres:postgres $data
+        chmod 0700 $data"
+docker compose stop postgres-standby
+rm postgres/primary.fenced
+docker compose up -d --wait postgres
+docker compose run --rm --no-deps -T --entrypoint sh postgres-standby -c "rm -rf $data/*"
+bin/db-setup
+docker compose up -d --wait backend
+echo "db-rebuild: postgres is the primary again, postgres-standby streams from it"

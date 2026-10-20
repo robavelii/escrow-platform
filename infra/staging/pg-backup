@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Nightly base backup of the staging primary (postgres-standby after bin/db-failover), run by cron; installed by
+# setup-server.sh as /opt/escrow/bin/pg-backup. A base backup plus the WAL archive restores to any moment since it
+# (postgres/restore-entrypoint.sh). Keeps 7 backups, the archived WAL back to the oldest of them, and every timeline
+# history file.
+set -euo pipefail
+
+root=${ESCROW_ROOT:-/opt/escrow}
+dir=$root/backups
+keep=7
+mkdir -p "$dir"
+cd "$root"
+
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+tmp="$dir/.base-$stamp.tar.gz"
+trap 'rm -f "$tmp"' EXIT
+service=postgres
+[[ -e postgres/primary.fenced ]] && service=postgres-standby
+docker compose exec -T "$service" pg_basebackup -U escrow_migrator -D - -Ft -X fetch -c fast | gzip >"$tmp"
+gzip -t "$tmp"
+mv "$tmp" "$dir/base-$stamp.tar.gz"
+echo "pg-backup: $dir/base-$stamp.tar.gz"
+
+# Older backups, then WAL older than the oldest backup kept.
+ls -1 "$dir"/base-*.tar.gz | sort | head -n -"$keep" | xargs -r rm -f
+# The archive belongs to the container's postgres user, so the WAL is pruned from inside it.
+oldest=$(ls -1 "$dir"/base-*.tar.gz | sort | head -n 1)
+age=$((($(date +%s) - $(stat -c %Y "$oldest")) / 60 + 1))
+docker compose exec -T "$service" find /wal-archive -type f -mmin +"$age" ! -name '*.history.gz' -delete

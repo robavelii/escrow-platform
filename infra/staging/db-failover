@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Fail over to the standby (README.md, "Database"); installed as /opt/escrow/bin/db-failover. Fences the primary first,
+# so that nothing can start it again as a second primary, then promotes postgres-standby. The backend follows by itself
+# (its database URL names both servers and takes whichever is primary). Commits the primary acknowledged are on the
+# standby: replication is synchronous. bin/db-rebuild puts the pair back.
+set -euo pipefail
+
+cd "${ESCROW_ROOT:-/opt/escrow}"
+standby() { docker compose exec -T postgres-standby "$@"; }
+
+[[ -e postgres/primary.fenced ]] && { echo "db-failover: already failed over; run bin/db-rebuild" >&2; exit 1; }
+[[ $(standby psql -U escrow_migrator -d escrow -tAc "SELECT pg_is_in_recovery()") == t ]] ||
+    { echo "db-failover: postgres-standby is not a standby" >&2; exit 1; }
+
+touch postgres/primary.fenced
+docker compose stop postgres
+standby pg_ctl promote -w -D /var/lib/postgresql/data
+[[ $(standby psql -U escrow_migrator -d escrow -tAc "SELECT pg_is_in_recovery()") == f ]]
+echo "db-failover: postgres-standby is the primary; the old primary is fenced. Run bin/db-rebuild to restore the pair."

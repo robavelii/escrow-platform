@@ -9,11 +9,12 @@ Keycloak issues the tokens. The backend is an OAuth2 resource server: it holds n
 | Item | Setting |
 |---|---|
 | Roles | `customer` (core-api), `operator` (admin-api) |
-| `escrow-web` | Public client with PKCE (S256). Serves the customer web app and the Telegram Mini App. Its tokens carry only the `customer` role (scope mapping). |
+| `escrow-web` | Public client with PKCE (S256). Serves the customer web app and the Telegram Mini App. Its tokens carry only the `customer` role (scope mapping). Sign-in uses the **customer phone** flow (below). |
 | `escrow-backoffice` | Public client with PKCE. Its tokens carry only the `operator` role. Sign-in uses the **operator browser** flow: password, then a refusal for anyone without the `operator` role, then a TOTP code **every time**. An operator with no OTP device sets one up at first login. |
 | `escrow-api` | Audience only. Every app token has `aud: escrow-api`. |
-| Token claims | `realm_access.roles`, `azp` (the app), `amr` (`["pwd","otp"]` after the operator flow) |
-| Policies | Access tokens last 5 minutes. Refresh tokens rotate (single use). Brute-force lockout is on. No self-registration. |
+| Token claims | `realm_access.roles`, `azp` (the app), `amr` (`["pwd","otp"]` after the operator flow, `["sms"]` after the customer one); customers also `phone_number` (E.164) and `phone_number_verified` |
+| Policies | Access tokens last 5 minutes. Refresh tokens rotate (single use). Brute-force lockout is on. No self-registration with a password: a customer account is created only by a verified phone sign-in. |
+| Languages | English and Amharic; the web app passes its language (`ui_locales`) |
 
 ## What the API requires
 
@@ -45,9 +46,36 @@ Every token's signature, issuer, lifetime and audience are checked.
 
 The realm's redirect URIs are `localhost` only. Each environment sets its real app URLs in Keycloak.
 
-## Not yet (4.1 part 2)
+## Customer phone sign-in
 
-- **Customer phone OTP.** Customers will sign in with their phone number and a one-time SMS code (and through Telegram). This needs an SMS provider, which is an owner decision. Until then the web client uses Keycloak's standard login.
+Customers sign in with an Ethiopian mobile number (`09…` or `07…`, any way they type it) and a one-time code sent by SMS through AfroMessage. It is a Keycloak provider, `identity/keycloak-phone-otp` (`escrow-phone-otp.jar` in `/opt/keycloak/providers`), used by the realm's **customer phone** flow, which `escrow-web` signs in with. The backend and the web app know nothing of it: they see a token.
+
+1. The customer enters their number. A 6-digit code goes to it by SMS, in their language.
+2. They enter the code. A right code within 5 minutes signs them in; at the first one, their account is created: the `customer` role, username `2519…`, `phone_number` `+2519…`, `phone_number_verified` `true`. A number nobody has verified never becomes an account.
+
+| Limit | Default | SPI option (`--spi-authenticator--phone-otp--…`) |
+|---|---|---|
+| Code length | 6 digits | `code-length` |
+| Code lifetime | 5 minutes | `code-ttl` (seconds) |
+| Wrong codes before starting again | 5 | `max-attempts` |
+| Codes per sign-in | 3 | `max-sends-per-login` |
+| Codes per number | 5 an hour, 60 s apart | `max-sends-per-hour`, `resend-after` (seconds) |
+| Role of a new account | `customer` | `new-user-role` |
+
+Only a salted SHA-256 of a code is kept, in the authentication session. No code or message text is logged; numbers are logged masked (`+2519******44`). The per-number limits are in memory, so they hold per Keycloak node and reset on a restart. With more than one node, put them in a shared store first.
+
+| Environment variable (Keycloak) | |
+|---|---|
+| `AFROMESSAGE_API_KEY` | The AfroMessage token. Without it Keycloak starts, but every attempt says the code could not be sent. |
+| `AFROMESSAGE_SENDER`, `AFROMESSAGE_IDENTIFIER_ID` | Optional: an approved sender name and its identifier; the account's defaults otherwise. |
+| `PHONE_OTP_SMS_SENDER` | `afromessage` (default), or `log` for local development only: codes go to the Keycloak log, nothing is sent. |
+| `AFROMESSAGE_BASE_URL` | `https://api.afromessage.com/api/`. Tests point it at a fake. |
+
+Build the provider with `cd backend && ./gradlew :keycloak-phone-otp:jar`; `KeycloakLoginTest` runs the realm with it and a fake AfroMessage. The Amharic texts (`theme-resources/messages/messages_am.properties`) are a draft for review.
+
+## Not yet
+
+- **Telegram sign-in** (4.6 part 2).
 - **WebAuthn for operators.** The realm has the required action, but the operator flow asks for TOTP only.
 
 ## Deployables and Cloudflare Access

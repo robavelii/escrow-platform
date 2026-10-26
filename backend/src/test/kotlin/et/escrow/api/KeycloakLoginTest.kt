@@ -1,5 +1,6 @@
 package et.escrow.api
 
+import com.sun.net.httpserver.HttpServer
 import et.escrow.TestcontainersConfiguration
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
@@ -9,12 +10,15 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.test.context.DynamicPropertyRegistry
 import org.springframework.test.context.DynamicPropertySource
+import org.testcontainers.Testcontainers
 import org.testcontainers.containers.GenericContainer
 import org.testcontainers.containers.wait.strategy.Wait
 import org.testcontainers.utility.MountableFile
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
+import java.net.InetSocketAddress
 import java.net.URI
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -26,15 +30,19 @@ import java.security.SecureRandom
 import java.time.Duration
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicReference
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * The realm in `infra/keycloak/escrow-realm.json`, imported into a real Keycloak, against the API (roadmap 4.1): the
- * browser logins the apps will use (authorization code with PKCE), and what the API makes of their tokens.
+ * The realm in `infra/keycloak/escrow-realm.json`, imported into a real Keycloak with the phone sign-in provider
+ * (identity/keycloak-phone-otp) and a fake AfroMessage, against the API (roadmap 4.1): the browser logins the apps use
+ * (authorization code with PKCE), and what the API makes of their tokens.
  */
 @Tag("keycloak")
 @SpringBootTest(
@@ -58,6 +66,10 @@ class KeycloakLoginTest
         private val http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build()
         private val json = JsonMapper()
         private val tag = UUID.randomUUID().toString().takeLast(8)
+
+        /** The throwaway users' passwords, made up for each run of this test's own Keycloak. */
+        private val buyerPassword = UUID.randomUUID().toString()
+        private val operatorPassword = UUID.randomUUID().toString()
 
         private fun form(vararg fields: Pair<String, String>) =
             fields.joinToString("&") { (k, v) -> URLEncoder.encode(k, Charsets.UTF_8) + "=" + URLEncoder.encode(v, Charsets.UTF_8) }
@@ -99,13 +111,17 @@ class KeycloakLoginTest
                                 "username" to "buyer-$tag",
                                 "enabled" to true,
                                 "realmRoles" to listOf("customer"),
-                                "credentials" to listOf(mapOf("type" to "password", "value" to "pw-buyer", "temporary" to false)),
+                                "credentials" to listOf(mapOf("type" to "password", "value" to buyerPassword, "temporary" to false)),
                             ),
                             mapOf(
                                 "username" to "operator-$tag",
                                 "enabled" to true,
                                 "realmRoles" to listOf("operator"),
-                                "credentials" to listOf(mapOf("type" to "password", "value" to "pw-operator", "temporary" to false), otp),
+                                "credentials" to
+                                    listOf(
+                                        mapOf("type" to "password", "value" to operatorPassword, "temporary" to false),
+                                        otp,
+                                    ),
                             ),
                         ),
                 )
@@ -135,13 +151,42 @@ class KeycloakLoginTest
             ) : Login
         }
 
+        /** What a person types on Keycloak's pages: given the first page and a way to submit a form, Keycloak's last answer. */
+        private fun interface Steps {
+            fun run(
+                page: String,
+                submit: (String, List<Pair<String, String>>) -> HttpResponse<String>,
+            ): HttpResponse<String>
+        }
+
+        private fun password(
+            username: String,
+            password: String,
+            otp: Boolean = false,
+        ) = Steps { page, submit ->
+            val response = submit(page, listOf("username" to username, "password" to password))
+            if (otp && response.statusCode() == 200) submit(response.body(), listOf("otp" to totp(TOTP_SECRET))) else response
+        }
+
+        /** The phone sign-in: the number, then each code [codes] picks given the one the SMS carried. */
+        private fun phone(
+            number: String,
+            codes: (sent: String) -> List<String> = { listOf(it) },
+        ) = Steps { page, submit ->
+            assertTrue(page.contains("name=\"phone\""), "the web app's sign-in asks for a phone number")
+            val before = SMS.size
+            var response = submit(page, listOf("phone" to number))
+            if (SMS.size == before) return@Steps response
+            val sent = Regex("\\b(\\d{6})\\b").find(SMS.last().second)!!.groupValues[1]
+            for (code in codes(sent)) response = submit(response.body(), listOf("code" to code))
+            response
+        }
+
         /** The authorization code flow with PKCE, as the web app and the back-office run it, driven like a browser. */
         private fun login(
             client: String,
             redirect: String,
-            username: String,
-            password: String,
-            otp: Boolean = false,
+            steps: Steps,
         ): Login {
             val cookies = mutableMapOf<String, String>()
 
@@ -157,14 +202,14 @@ class KeycloakLoginTest
 
             fun submit(
                 page: String,
-                vararg fields: Pair<String, String>,
+                fields: List<Pair<String, String>>,
             ): HttpResponse<String> {
                 val action = Regex("action=\"([^\"]+)\"").find(page)!!.groupValues[1].replace("&amp;", "&")
                 return send(
                     HttpRequest
                         .newBuilder(URI(action))
                         .header("Content-Type", "application/x-www-form-urlencoded")
-                        .POST(HttpRequest.BodyPublishers.ofString(form(*fields))),
+                        .POST(HttpRequest.BodyPublishers.ofString(form(*fields.toTypedArray()))),
                 )
             }
 
@@ -181,8 +226,7 @@ class KeycloakLoginTest
                         "code_challenge" to challenge,
                         "code_challenge_method" to "S256",
                     )
-            var response = submit(send(HttpRequest.newBuilder(URI(authorize))).body(), "username" to username, "password" to password)
-            if (otp && response.statusCode() == 200) response = submit(response.body(), "otp" to totp(TOTP_SECRET))
+            val response = steps.run(send(HttpRequest.newBuilder(URI(authorize))).body(), ::submit)
             val location = response.headers().firstValue("Location").orElse(null)
             if (response.statusCode() != 302 || location == null || !location.startsWith(redirect)) {
                 return Login.Stopped(response.statusCode(), response.body())
@@ -221,12 +265,70 @@ class KeycloakLoginTest
 
         private fun amr(claims: JsonNode) = buildList { claims["amr"]?.forEach { add(it.asString()) } }
 
+        private fun number() = "09${Random.nextInt(10_000_000, 99_999_999)}"
+
+        @Test
+        fun `customers sign in with their phone and an SMS code, and get an account on the first one`() {
+            val number = number()
+            val e164 = "+251" + number.drop(1)
+
+            // A wrong code first: Keycloak stays on the code page and says so; then the right one signs in.
+            val customer =
+                assertNotNull(
+                    login(
+                        WEB,
+                        WEB_REDIRECT,
+                        phone(number) { sent -> listOf(if (sent == "000000") "111111" else "000000", sent) },
+                    ) as? Login.Token,
+                )
+            assertEquals(e164, SMS.last().first, "the SMS went to the number, in E.164")
+            assertTrue(SMS.last().second.contains("expires in 5 minutes"), SMS.last().second)
+            assertEquals("Bearer test-afromessage-key", AFRO_AUTH.get())
+            assertEquals(listOf("customer"), roles(customer.claims), "a new number becomes a customer")
+            assertTrue("sms" in amr(customer.claims), "the token says how they signed in: ${amr(customer.claims)}")
+            assertEquals(e164, customer.claims["phone_number"]?.asString(), customer.claims.toString())
+            assertEquals(true, customer.claims["phone_number_verified"]?.asBoolean())
+            val me = api("/v1/me", customer.accessToken)
+            assertEquals(200, me.statusCode(), me.body())
+
+            // Asking for another code at once is refused, and sends nothing (the test realm waits 5 s between codes to a
+            // number, a real one 60 s).
+            val other = number()
+            val sent = SMS.size
+            val tooSoon =
+                login(
+                    WEB,
+                    WEB_REDIRECT,
+                    Steps { page, submit -> submit(submit(page, listOf("phone" to other)).body(), listOf("resend" to "")) },
+                )
+            assertTrue(tooSoon is Login.Stopped && tooSoon.page.contains("seconds before asking for another code"))
+            assertEquals(sent + 1, SMS.size, "the first code went, the immediate second did not")
+            Thread.sleep(5_100)
+
+            // The same number typed another way is the same person, not a second account.
+            val again = assertNotNull(login(WEB, WEB_REDIRECT, phone(e164)) as? Login.Token)
+            assertEquals(customer.claims["sub"].asString(), again.claims["sub"].asString())
+
+            // A wrong code is refused with a message, and no token comes of it.
+            val wrong = login(WEB, WEB_REDIRECT, phone(number()) { sent -> listOf(sent.reversed().takeIf { it != sent } ?: "000001") })
+            assertTrue(
+                wrong is Login.Stopped && wrong.page.contains("That code is not right"),
+                "a wrong code: ${(wrong as? Login.Stopped)?.status}",
+            )
+
+            // Not a mobile number: no SMS, and the form asks again.
+            val before = SMS.size
+            val notMobile = login(WEB, WEB_REDIRECT, phone("0111223344"))
+            assertTrue(notMobile is Login.Stopped && notMobile.page.contains("Enter an Ethiopian mobile number"))
+            assertEquals(before, SMS.size, "nothing is sent to a number that is not a mobile")
+        }
+
         @Test
         fun `realm logins give tokens the API accepts for exactly what each person may do`() {
             users()
 
-            // A customer signs in to the web app: a customer token for core-api, and nothing more.
-            val customer = assertNotNull(login(WEB, WEB_REDIRECT, "buyer-$tag", "pw-buyer") as? Login.Token)
+            // A customer signs in to the web app by phone: a customer token for core-api, and nothing more.
+            val customer = assertNotNull(login(WEB, WEB_REDIRECT, phone(number())) as? Login.Token)
             assertEquals(listOf("customer"), roles(customer.claims))
             assertEquals("escrow-api", customer.claims["aud"].asString())
             val me = api("/v1/me", customer.accessToken)
@@ -234,13 +336,16 @@ class KeycloakLoginTest
             assertEquals(403, api("/admin/v1/me", customer.accessToken).statusCode())
 
             // The back-office refuses anyone who is not an operator, before any second factor.
-            val refused = login(BACKOFFICE, BACKOFFICE_REDIRECT, "buyer-$tag", "pw-buyer")
+            val refused = login(BACKOFFICE, BACKOFFICE_REDIRECT, password("buyer-$tag", buyerPassword))
             assertTrue(refused is Login.Stopped && refused.page.contains("Access denied"), "a customer cannot sign in to the back-office")
 
             // An operator needs the second factor, and the token says so.
-            val stopped = login(BACKOFFICE, BACKOFFICE_REDIRECT, "operator-$tag", "pw-operator", otp = false)
+            val stopped = login(BACKOFFICE, BACKOFFICE_REDIRECT, password("operator-$tag", operatorPassword))
             assertTrue(stopped is Login.Stopped, "no back-office token without the OTP step")
-            val operator = assertNotNull(login(BACKOFFICE, BACKOFFICE_REDIRECT, "operator-$tag", "pw-operator", otp = true) as? Login.Token)
+            val operator =
+                assertNotNull(
+                    login(BACKOFFICE, BACKOFFICE_REDIRECT, password("operator-$tag", operatorPassword, otp = true)) as? Login.Token,
+                )
             assertEquals(listOf("operator"), roles(operator.claims), "the back-office token carries the operator role only")
             assertTrue("otp" in amr(operator.claims))
             val admin = api("/admin/v1/me", operator.accessToken)
@@ -256,18 +361,53 @@ class KeycloakLoginTest
             private const val BACKOFFICE_REDIRECT = "http://localhost:5173/callback"
             private const val TOTP_SECRET = "a-test-totp-secret-for-keycloak!"
 
-            private val keycloak: GenericContainer<*> =
-                GenericContainer("quay.io/keycloak/keycloak:26.3.5")
-                    .withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
-                    .withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", "admin")
-                    .withCopyFileToContainer(
-                        MountableFile.forHostPath(Path.of("../infra/keycloak/escrow-realm.json")),
-                        "/opt/keycloak/data/import/escrow-realm.json",
-                    ).withCommand("start-dev", "--import-realm")
-                    .withExposedPorts(8080)
-                    .waitingFor(Wait.forHttp("/realms/escrow/.well-known/openid-configuration").withStartupTimeout(Duration.ofMinutes(4)))
+            /** Every SMS the fake AfroMessage was asked to send: (to, message). */
+            private val SMS = CopyOnWriteArrayList<Pair<String, String>>()
+            private val AFRO_AUTH = AtomicReference<String>()
+
+            /** AfroMessage's `GET /api/send`, as identity/keycloak-phone-otp calls it. */
+            private val afroMessage: HttpServer by lazy {
+                HttpServer.create(InetSocketAddress("0.0.0.0", 0), 0).apply {
+                    createContext("/api/send") { exchange ->
+                        val query =
+                            exchange.requestURI.rawQuery.split('&').associate {
+                                val (k, v) = it.split('=', limit = 2)
+                                k to URLDecoder.decode(v, Charsets.UTF_8)
+                            }
+                        SMS += query.getValue("to") to query.getValue("message")
+                        AFRO_AUTH.set(exchange.requestHeaders.getFirst("Authorization"))
+                        val body = """{"acknowledge":"success","response":{"status":"Send"}}""".toByteArray()
+                        exchange.sendResponseHeaders(200, body.size.toLong())
+                        exchange.responseBody.use { it.write(body) }
+                    }
+                    start()
+                }
+            }
 
             private val base: String by lazy {
+                val port = afroMessage.address.port
+                Testcontainers.exposeHostPorts(port)
+                val keycloak =
+                    GenericContainer("quay.io/keycloak/keycloak:26.3.5")
+                        .withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
+                        .withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", "admin")
+                        .withEnv("AFROMESSAGE_API_KEY", "test-afromessage-key")
+                        .withEnv("AFROMESSAGE_BASE_URL", "http://host.testcontainers.internal:$port/api/")
+                        .withCopyFileToContainer(
+                            MountableFile.forHostPath(Path.of("../infra/keycloak/escrow-realm.json")),
+                            "/opt/keycloak/data/import/escrow-realm.json",
+                        ).withCopyFileToContainer(
+                            MountableFile.forHostPath(
+                                Path.of(
+                                    System.getProperty("keycloak.phone-otp-jar") ?: error("run with ./gradlew test"),
+                                ),
+                            ),
+                            "/opt/keycloak/providers/escrow-phone-otp.jar",
+                        ).withCommand("start-dev", "--import-realm", "--spi-authenticator--phone-otp--resend-after=5")
+                        .withExposedPorts(8080)
+                        .waitingFor(
+                            Wait.forHttp("/realms/escrow/.well-known/openid-configuration").withStartupTimeout(Duration.ofMinutes(4)),
+                        )
                 keycloak.start()
                 "http://${keycloak.host}:${keycloak.getMappedPort(8080)}"
             }

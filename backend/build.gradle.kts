@@ -77,7 +77,16 @@ tasks.withType<Test> {
     }
 }
 
-tasks.test { useJUnitPlatform { excludeTags("drill") } }
+evaluationDependsOn(":keycloak-phone-otp")
+
+tasks.test {
+    useJUnitPlatform { excludeTags("drill") }
+    // KeycloakLoginTest runs the realm with the phone sign-in provider.
+    val phoneOtp = project(":keycloak-phone-otp").tasks.named<Jar>("jar").flatMap { it.archiveFile }
+    dependsOn(":keycloak-phone-otp:jar")
+    inputs.file(phoneOtp)
+    doFirst { systemProperty("keycloak.phone-otp-jar", phoneOtp.get().asFile.absolutePath) }
+}
 
 // Recovery drills (roadmap 5.2, drills/README.md): they run the real boot jar as a separate process and kill it.
 val drill by tasks.registering(Test::class) {

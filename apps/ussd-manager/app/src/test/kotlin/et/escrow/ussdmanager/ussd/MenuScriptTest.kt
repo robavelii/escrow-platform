@@ -43,12 +43,12 @@ class MenuScriptTest {
     private fun edited(edit: JSONObject.() -> Unit) = JSONObject(source).apply(edit).toString()
 
     @Test
-    fun `the committed script parses, with a complete payout and a balance check that can only be dry-run`() {
+    fun `the committed script parses, with a complete payout and a complete balance check`() {
         val script = committedScript()
-        assertEquals(1, script.version)
+        assertEquals(2, script.version)
         assertEquals("*127#", script.code)
         assertTrue(script.flows.getValue(CommandType.PAYOUT).complete)
-        assertFalse(script.flows.getValue(CommandType.BALANCE_CHECK).complete)
+        assertTrue(script.flows.getValue(CommandType.BALANCE_CHECK).complete)
     }
 
     @Test
@@ -79,8 +79,8 @@ class MenuScriptTest {
         assertFailsWith<MenuScriptRejected> { store.install("{}") }
         assertNull(store.current(), "nothing was installed")
 
-        assertEquals(1, store.install(signed.toString()).version)
-        assertEquals(1, MenuScriptStore(File(folder.root, "menu-script.json"), commandKeys.public).current()?.version)
+        assertEquals(2, store.install(signed.toString()).version)
+        assertEquals(2, MenuScriptStore(File(folder.root, "menu-script.json"), commandKeys.public).current()?.version)
         assertNull(MenuScriptStore(File(folder.root, "menu-script.json"), ecKeys().public).current(), "another key does not verify it")
         assertNull(MenuScriptStore(File(folder.root, "menu-script.json"), null).current(), "no command key, no script")
 

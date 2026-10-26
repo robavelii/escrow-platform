@@ -35,7 +35,7 @@ class UssdCommandExecutorTest {
     private fun command(
         amount: String = "1.00",
         to: String = "251911223344",
-        script: String = "1",
+        script: String = "2",
     ) = Command(
         UUID.randomUUID().toString(),
         CommandType.PAYOUT,
@@ -224,8 +224,8 @@ class UssdCommandExecutorTest {
     fun `nothing is dialled without the right script, without a PIN, or with another accessibility service on`() {
         val wrongVersion = telebirr()
         assertEquals(
-            "the command expects menu script v2; this device has v1",
-            executor(wrongVersion).execute(command(script = "2")) {}.reason,
+            "the command expects menu script v3; this device has v2",
+            executor(wrongVersion).execute(command(script = "3")) {}.reason,
         )
         assertEquals(0, wrongVersion.dialled)
 

@@ -192,8 +192,11 @@ class OpsControlsTest
         @Test
         fun `limits are seeded from configuration and change only through maker-checker`() {
             assertEquals(Money.parse("20000.00"), limits.get(Limit.ESCROW_AMOUNT_MAX))
-            assertRejected("needs an approved SET_LIMIT request") {
-                jdbc.sql("UPDATE ops_limits SET value = 1, updated_by = 'x' WHERE name = 'ESCROW_AMOUNT_MAX'").update()
+            assertRejected("can only be lowered") {
+                jdbc
+                    .sql(
+                        "UPDATE ops_limits SET value = value + 1, updated_by = 'x', approval_id = NULL WHERE name = 'ESCROW_AMOUNT_MAX'",
+                    ).update()
             }
             val other =
                 approvals.approve(

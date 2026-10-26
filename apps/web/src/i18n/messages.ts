@@ -66,6 +66,7 @@ export const en = {
   cancel: "Cancel",
   // Funding
   howToPay: "How to pay",
+  fundingClosed: "Payments for escrows are not open yet. Please try again later; your escrow keeps waiting until its deadline.",
   payStep1: "Send exactly this amount with Telebirr",
   payTo: "to",
   payFrom: "from your number",
@@ -184,6 +185,7 @@ export const am: Messages = {
   send: "ላክ",
   cancel: "ተው",
   howToPay: "እንዴት እንደሚከፍሉ",
+  fundingClosed: "የኤስክሮው ክፍያዎች ገና አልተከፈቱም። እባክዎ ቆይተው ይሞክሩ፤ ኤስክሮዎ እስከ ጊዜ ገደቡ ይጠብቃል።",
   payStep1: "ይህን መጠን በትክክል በቴሌብር ይላኩ",
   payTo: "ወደ",
   payFrom: "ከቁጥርዎ",

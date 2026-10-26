@@ -518,6 +518,43 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /admin/v1/controls/limits/{name}/lower:
+    post:
+      operationId: lowerLimit
+      tags: [controls]
+      summary: Lower a limit at once
+      description: |
+        One operator may lower a limit alone: a lower limit only holds money back, like the kill switch. Raising one
+        needs `SET_LIMIT` approval. The value must be above zero and below the current one.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [ESCROW_AMOUNT_MAX, DAILY_PAYOUT_MAX, GLOBAL_HELD_MAX, VERIFY_ONLY_CAP]
+          example: ESCROW_AMOUNT_MAX
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LowerLimit'
+            example:
+              value: {minor: '500', currency: ETB}
+              reason: Staging moves real money; 5 ETB at most per escrow.
+      responses:
+        '200':
+          $ref: '#/components/responses/Controls'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /admin/v1/alerts:
     get:
       operationId: listAlerts
@@ -675,6 +712,42 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /admin/v1/devices/enrolment-codes:
+    post:
+      operationId: issueEnrolmentCode
+      tags: [devices]
+      summary: Issue a one-time code to enrol a payment phone
+      description: |
+        The operator types the code into the payment phone's app (DEVICE_API.md, "Enrolment"). It is shown once, works
+        once, expires after 30 minutes, and is bound to the operator who issued it; each operator holds at most three
+        unused codes.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: The code. Show it to the operator once; it is never shown again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrolmentCode'
+              example:
+                code: 7K3Q-X9MZ-P2DW
+                expiresAt: '2026-10-26T10:30:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: The operator already holds the most unused codes allowed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: urn:escrow:problem:too-many-enrolment-codes
+                title: too many enrolment codes
+                status: 409
+                detail: You already hold the most unused enrolment codes allowed.
 components:
   securitySchemes:
     operatorToken:
@@ -897,6 +970,19 @@ components:
       additionalProperties: false
       properties:
         note: {type: string, maxLength: 2000}
+    LowerLimit:
+      type: object
+      additionalProperties: false
+      required: [value, reason]
+      properties:
+        value: {$ref: '#/components/schemas/Money'}
+        reason: {type: string, minLength: 1, maxLength: 2000}
+    EnrolmentCode:
+      type: object
+      required: [code, expiresAt]
+      properties:
+        code: {type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$', description: 'Crockford base32 in groups of four; the phone accepts it with or without the dashes.'}
+        expiresAt: {type: string, format: date-time}
     Reason:
       type: object
       additionalProperties: false

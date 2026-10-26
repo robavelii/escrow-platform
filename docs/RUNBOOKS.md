@@ -100,6 +100,8 @@ Acknowledge an alert only once its cause is handled, with a note saying what was
 - **A command will never be reported** (the phone was lost or wiped mid-payout): its payout is UNKNOWN; settle it as
   above, then *ABANDON_DEVICE_COMMAND* (second operator) to free the wallet for another phone.
 - **Moving a wallet to another phone:** *ASSIGN_PAYOUT_DEVICE* (second operator), only to an ACTIVE, attested phone.
+- **Enrolling a phone:** on Devices, *Issue enrolment code*, and type the code into the phone's app within 30 minutes.
+  It works once and only for you. Each operator holds at most three unused codes.
 
 ## The kill switch
 
@@ -107,6 +109,8 @@ Acknowledge an alert only once its cause is handled, with a note saying what was
   money moving wrongly; explain why in the reason.
 - *Make safe now* on `verify_et_enabled` stops all Verify.ET calls (deposits by reference then queue for review).
 - Lifting either is a *Request*, approved by a second operator after the cause is understood.
+- *Lower now* on a limit (Controls) takes effect at once, by one operator: a lower limit only holds money back.
+  Raising it again is a *Request*.
 
 ## After a crash, failover or restore
 

@@ -10,8 +10,8 @@ come from `api/openapi/admin-api.yaml` (`npm run generate`), so a console that d
 | Unallocated receipts | Allocate a receipt to the escrow it was meant for. Needs a second operator. |
 | Escrow | Parties, destinations, deposit claims, payouts, history and ledger, read-only. |
 | Approvals | Approve or reject another operator's request. Your own requests can only be cancelled. |
-| Controls | Kill switch: make a flag safe at once. Moving it back and changing limits are requests. |
-| Alerts, Devices | Acknowledge alerts; payment-phone health. |
+| Controls | Kill switch: make a flag safe at once, and lower a limit at once. Moving a flag back and raising a limit are requests. |
+| Alerts, Devices | Acknowledge alerts; payment-phone health; issue a one-time code to enrol a payment phone. |
 | Verify.ET lookup | A Telebirr transaction's receipt next to what our ledger recorded. Uses a Verify.ET credit. |
 
 admin-api enforces every rule here (MFA, maker-checker, states). The console only avoids offering what would be refused.

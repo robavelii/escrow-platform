@@ -95,13 +95,14 @@ class SystemFlags(
 }
 
 /**
- * Limits on money in motion. Each value is seeded once from `ops.limits.<name>` (decimal birr) and from then on can
- * only change through an approved SET_LIMIT request, which the database enforces.
+ * Limits on money in motion. Each value is seeded once from `ops.limits.<name>` (decimal birr). From then on one operator
+ * may lower it ([lower]); raising it needs an approved SET_LIMIT request. The database enforces both.
  */
 @Service
 class Limits(
     private val jdbc: JdbcClient,
     private val ledger: LedgerService,
+    private val audit: AuditTrail,
     private val environment: Environment,
     @param:Value("\${ops.limits.zone:Africa/Addis_Ababa}") private val zone: ZoneId,
 ) : InitializingBean {
@@ -195,6 +196,38 @@ class Limits(
                 .query(Long::class.java)
                 .single(),
         )
+
+    /**
+     * Lowers [limit] to [value] at once: one operator may, because a lower limit only holds money back (raising it again
+     * is SET_LIMIT maker-checker). The database refuses anything but a lowering without an approval.
+     */
+    @Transactional
+    fun lower(
+        limit: Limit,
+        value: Money,
+        operator: String,
+        reason: String,
+    ) {
+        require(value.isPositive) { "a limit must stay above zero" }
+        val before = get(limit)
+        require(value < before) { "${limit.name} is ${before.toPlainString()} ETB; lowering means a smaller value" }
+        val lowered =
+            jdbc
+                .sql("UPDATE ops_limits SET value = :value, updated_by = :by, approval_id = NULL WHERE name = :name AND value > :value")
+                .param("value", value.centimes)
+                .param("by", operator)
+                .param("name", limit.name)
+                .update()
+        check(lowered == 1) { "${limit.name} changed meanwhile" }
+        audit.record(
+            "ops_limit",
+            limit.name,
+            operator,
+            "LOWERED",
+            before = mapOf("value" to before.toPlainString()),
+            after = mapOf("value" to value.toPlainString(), "reason" to reason),
+        )
+    }
 
     internal fun setApproved(
         limit: Limit,

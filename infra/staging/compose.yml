@@ -70,9 +70,50 @@ services:
       # Staging never moves real money.
       PAYMENTS_SIMULATED_ENABLED: "true"
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
+    # The token issuer is this server's public name; reach it through the host's Caddy, not a hairpin through the
+    # internet.
+    extra_hosts:
+      - "escrow-staging.rfh.et:host-gateway"
     # Loopback only: reach it through an SSH tunnel or a Caddy site on the host.
     ports:
       - "127.0.0.1:8090:8080"
+    mem_limit: 1g
+
+  # Keycloak (docs/IDENTITY.md) at https://escrow-staging.rfh.et/auth, with the customer phone sign-in provider
+  # (identity/keycloak-phone-otp, copied by setup-server.sh). Its database is `keycloak` on the same replicated pair.
+  # The realm is imported on first start and fitted to staging by bin/keycloak-setup. Its admin console is not public:
+  # Caddy refuses /auth/admin; use an SSH tunnel to 127.0.0.1:8180.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.3.5
+    restart: unless-stopped
+    command: ["start", "--import-realm"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+        required: false
+    env_file:
+      # AFROMESSAGE_API_KEY and the other sign-in code settings, never committed.
+      - path: keycloak.env
+        required: false
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432,postgres-standby:5432/keycloak?targetServerType=primary
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set in /opt/escrow/.env}
+      KC_HOSTNAME: https://escrow-staging.rfh.et/auth
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      # The first admin; only read while the realm database is empty.
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set in /opt/escrow/.env}
+      JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=70
+    volumes:
+      - ./keycloak/escrow-realm.json:/opt/keycloak/data/import/escrow-realm.json:ro
+      - ./keycloak/escrow-phone-otp.jar:/opt/keycloak/providers/escrow-phone-otp.jar:ro
+    ports:
+      - "127.0.0.1:8180:8080"
     mem_limit: 1g
 
 volumes:

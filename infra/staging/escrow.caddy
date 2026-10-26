@@ -1,12 +1,62 @@
-# Staging's site on the server's shared Caddy, installed as /etc/caddy/sites/escrow.caddy by
-# setup-server.sh. DNS: an A record (DNS only) for escrow-staging.rfh.et; Caddy gets the certificate.
-# /v1 and /admin/v1 need Keycloak tokens (docs/IDENTITY.md); device routes are signed; docs are on /swagger-ui.
+# Staging's sites on the server's shared Caddy, installed as /etc/caddy/sites/escrow.caddy by setup-server.sh.
 
+# escrow-staging.rfh.et: an A record, DNS only, so payment phones reach this server directly (their TLS is pinned) and
+# Caddy gets the certificate. The customer web app, core-api and the device API, and Keycloak.
 escrow-staging.rfh.et {
 	encode zstd gzip
-	reverse_proxy 127.0.0.1:8090
+
+	# Keycloak's admin console is never public: SSH tunnel to 127.0.0.1:8180.
+	@keycloakAdmin path /auth/admin /auth/admin/*
+	handle @keycloakAdmin {
+		respond 404
+	}
+	handle /auth/* {
+		reverse_proxy 127.0.0.1:8180
+	}
+
+	# The backend: core-api (Keycloak tokens), the device API (signed), health, and the API docs. admin-api is served
+	# only on the console's host, behind Cloudflare Access.
+	@backend path /v1/* /device/* /actuator/* /swagger-ui* /swagger-ui/* /docs/* /v3/api-docs/*
+	handle @backend {
+		reverse_proxy 127.0.0.1:8090
+	}
+
+	# The customer web app: a static export (apps/web), installed by deploy-apps.sh.
+	handle {
+		root * /opt/escrow/web
+		try_files {path} {path}/index.html
+		file_server
+	}
+
 	log {
 		output file /var/log/caddy/escrow.log {
+			roll_size 10mb
+			roll_keep 5
+		}
+	}
+}
+
+# escrow-console-staging.rfh.et: proxied by Cloudflare, behind the Cloudflare Access application
+# "escrow-console-staging" (operators by email, one-time PIN). Cloudflare's SSL mode for rfh.et is "full", so Caddy's
+# own certificate is enough between Cloudflare and here. The backend refuses admin-api requests without a valid Access
+# assertion, so reaching this server directly gets nothing.
+escrow-console-staging.rfh.et {
+	tls internal
+	encode zstd gzip
+
+	handle /admin/v1/* {
+		reverse_proxy 127.0.0.1:8090
+	}
+
+	# The operator console: a static build (apps/backoffice), installed by deploy-apps.sh.
+	handle {
+		root * /opt/escrow/console
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output file /var/log/caddy/escrow-console.log {
 			roll_size 10mb
 			roll_keep 5
 		}

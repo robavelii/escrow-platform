@@ -49,8 +49,10 @@ import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlin.random.Random
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 private const val ACCESS = "valid-access-assertion"
 
@@ -164,6 +166,16 @@ class AdminActionsTest
                         body?.let { HttpRequest.BodyPublishers.ofString(json.writeValueAsString(it)) }
                             ?: HttpRequest.BodyPublishers.noBody(),
                     ).build(),
+                HttpResponse.BodyHandlers.ofString(),
+            )
+
+        private fun get(path: String): HttpResponse<String> =
+            http.send(
+                HttpRequest
+                    .newBuilder(URI("http://localhost:$port$path"))
+                    .header("Authorization", "Bearer $maker")
+                    .header(CloudflareAccessFilter.HEADER, ACCESS)
+                    .build(),
                 HttpResponse.BodyHandlers.ofString(),
             )
 
@@ -483,6 +495,60 @@ class AdminActionsTest
             val approval = send("/admin/v1/approvals/${body(requested)["id"].asString()}/approve", token = checker)
             assertEquals("approval-not-applicable", problem(approval))
             assertFalse(receipts.exists(late), "nothing is recorded when the escrow moved on")
+        }
+
+        @Test
+        fun `one operator lowers a limit alone, and raising it needs a second operator`() {
+            fun limit(controls: JsonNode) =
+                controls["limits"].first { it["name"].asString() == "VERIFY_ONLY_CAP" }["value"]["minor"].asString().toLong()
+
+            fun lower(minor: Long) =
+                send(
+                    "/admin/v1/controls/limits/VERIFY_ONLY_CAP/lower",
+                    mapOf("value" to mapOf("minor" to minor.toString(), "currency" to "ETB"), "reason" to "staging moves real money"),
+                )
+            val before = limit(body(get("/admin/v1/controls")))
+
+            val lowered = lower(before - 100)
+            assertEquals(200, lowered.statusCode(), lowered.body())
+            assertEquals(before - 100, limit(body(lowered)))
+            assertEquals("invalid-request", problem(lower(before)), "lowering cannot raise it back")
+            assertEquals("invalid-request", problem(lower(0)), "nor take it to zero")
+            val unknown =
+                send(
+                    "/admin/v1/controls/limits/NO_SUCH_LIMIT/lower",
+                    mapOf(
+                        "value" to mapOf("minor" to "1", "currency" to "ETB"),
+                        "reason" to "x",
+                    ),
+                )
+            assertEquals(404, unknown.statusCode())
+            assertFails("the database refuses a rise without an approval") {
+                jdbc.sql("UPDATE ops_limits SET value = value + 1, approval_id = NULL WHERE name = 'VERIFY_ONLY_CAP'").update()
+            }
+
+            // Back up again: only with a second operator's approval.
+            val raised = approved("SET_LIMIT", mapOf("name" to "VERIFY_ONLY_CAP", "value" to before))
+            assertEquals(200, raised.statusCode(), raised.body())
+            assertEquals(before, limit(body(get("/admin/v1/controls"))))
+        }
+
+        @Test
+        fun `operators issue one-time codes to enrol payment phones`() {
+            val operator = TestTokens.operator()
+            val issued = send("/admin/v1/devices/enrolment-codes", token = operator)
+            assertEquals(201, issued.statusCode(), issued.body())
+            assertTrue(
+                body(issued)["code"].asString().matches(Regex("^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$")),
+                issued.body(),
+            )
+            assertTrue(Instant.parse(body(issued)["expiresAt"].asString()).isAfter(Instant.now().plus(Duration.ofMinutes(29))))
+            repeat(2) { assertEquals(201, send("/admin/v1/devices/enrolment-codes", token = operator).statusCode()) }
+            assertEquals(
+                "too-many-enrolment-codes",
+                problem(send("/admin/v1/devices/enrolment-codes", token = operator)),
+                "three unused codes at most",
+            )
         }
 
         @Test

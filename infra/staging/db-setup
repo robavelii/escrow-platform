@@ -14,6 +14,7 @@ streaming() {
 [[ -e postgres/primary.fenced ]] && { echo "db-setup: failed over; run bin/db-rebuild" >&2; exit 1; }
 docker compose up -d --wait postgres
 psql -v password="$(sed -n 's/^REPLICATION_PASSWORD=//p' .env)" <postgres/replication.sql
+psql -v password="$(sed -n 's/^KEYCLOAK_DB_PASSWORD=//p' .env)" <postgres/keycloak.sql
 docker compose up -d --wait postgres-standby
 for _ in $(seq 60); do streaming && break; sleep 2; done
 streaming || { echo "db-setup: the standby is not streaming; synchronous commit left off" >&2; exit 1; }

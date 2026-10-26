@@ -1,6 +1,12 @@
 # Staging
 
-A test deployment of the backend on a shared ARM64 Ubuntu server, kept apart from the other apps there as the `escrow` compose project in `/opt/escrow`. It runs with `payments.simulated.enabled=true` and no Verify.ET key, so it never moves real money. Not for production.
+A test deployment on a shared ARM64 Ubuntu server, kept apart from the other apps there as the `escrow` compose project in `/opt/escrow`: the backend, Keycloak, the customer web app and the operator console. It runs with `payments.simulated.enabled=true` and the device gateway off, so it never pays anyone. It does call Verify.ET (read-only) and send sign-in SMS (AfroMessage), both with real keys. Not for production.
+
+| URL | What |
+|---|---|
+| `https://escrow-staging.rfh.et` | The customer web app (sign in with a phone number and an SMS code), core-api (`/v1`), the device API (`/device/v1`), API docs (`/swagger-ui/index.html`), health (`/actuator/health`) |
+| `https://escrow-staging.rfh.et/auth` | Keycloak, realm `escrow`. Its admin console is not public (below). |
+| `https://escrow-console-staging.rfh.et` | The operator console and admin-api, proxied by Cloudflare behind the Access application `escrow-console-staging` (allowed emails, one-time PIN). Needs the DNS record below. |
 
 | Path on the server | What it is |
 |---|---|
@@ -9,10 +15,14 @@ A test deployment of the backend on a shared ARM64 Ubuntu server, kept apart fro
 | `/opt/escrow/bin/db-setup`, `db-failover`, `db-rebuild`, `pg-backup` | The database pair (below) |
 | `/opt/escrow/postgres/` | Postgres configuration and entrypoints, from `postgres/` |
 | `/opt/escrow/wal-archive/`, `/opt/escrow/backups/` | Every WAL segment, and the last 7 nightly base backups |
-| `/opt/escrow/.env` | `POSTGRES_PASSWORD` and `REPLICATION_PASSWORD`, generated once on the server, never leave it |
-| `/opt/escrow/backend.env` | Optional extra backend settings (e.g. `PAYMENTS_TELEBIRR_WALLET_ID`, `DEVICES_ATTESTATION_SIGNING_CERT_SHA256`); empty by default |
+| `/opt/escrow/bin/keycloak-setup`, `keycloak-operator` | Fit the imported realm to staging's URLs; create an operator (below) |
+| `/opt/escrow/keycloak/` | The realm file and the phone sign-in provider jar, from `infra/keycloak/` and `identity/keycloak-phone-otp` |
+| `/opt/escrow/web/`, `/opt/escrow/console/` | The two static apps, installed by `deploy-apps.sh` |
+| `/opt/escrow/.env` | `POSTGRES_PASSWORD`, `REPLICATION_PASSWORD`, `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, generated once on the server, never leave it |
+| `/opt/escrow/backend.env` | Secrets and per-server backend settings, never committed: `VERIFY_ET_API_KEY`, `IDENTITY_ISSUER_URI`, `ADMIN_CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `ADMIN_CLOUDFLARE_ACCESS_AUDIENCE`, `DEVICES_ATTESTATION_SIGNING_CERT_SHA256`, `DEVICES_COMMAND_KEY_PRIVATE_KEY` |
+| `/opt/escrow/keycloak.env` | Keycloak's: `AFROMESSAGE_API_KEY`, `PHONE_OTP_SMS_SENDER` |
 | `/opt/escrow/RELEASE` | Label of the release that is live |
-| `/etc/caddy/sites/escrow.caddy` | `https://escrow-staging.rfh.et` on the server's shared Caddy, which gets the certificate itself; from `escrow.caddy` |
+| `/etc/caddy/sites/escrow.caddy` | Both sites on the server's shared Caddy; from `escrow.caddy` |
 
 The jar is built off the server (it is architecture-independent); the server only wraps it in a JRE image. A deploy ships nothing but the jar.
 
@@ -42,7 +52,7 @@ A hand deploy is overwritten by the next push to `main`. Flyway does not re-run 
 The API is at `https://escrow-staging.rfh.et`. The DNS record is an `A` record for `escrow-staging` in the `rfh.et` Cloudflare zone, set to DNS only.
 
 - **API docs.** Swagger UI is at `https://escrow-staging.rfh.et/swagger-ui/index.html`. It shows the committed core-api and device-api specs, which are also served raw at `/docs/openapi/core-api.yaml` and `/docs/openapi/device-api.yaml`. It is on only with the `staging` profile, which `compose.yml` sets, so rerun `setup-server.sh` once after pulling that change.
-- **Auth.** `/v1/**` and `/admin/v1/**` need Keycloak tokens (docs/IDENTITY.md). Until a Keycloak is set up for staging and `IDENTITY_ISSUER_URI` is put in `backend.env`, every token is refused. `/admin/v1/**` also needs Cloudflare Access: until `ADMIN_CLOUDFLARE_ACCESS_TEAM_DOMAIN` and `ADMIN_CLOUDFLARE_ACCESS_AUDIENCE` are in `backend.env`, every admin request gets 403 `access-required`. Device routes sign their own requests, and the health endpoints are open.
+- **Auth.** `/v1/**` needs a Keycloak token for the `escrow-web` client (docs/IDENTITY.md): sign in through the web app. `/admin/v1/**` is served only on the console's host, and needs a Cloudflare Access assertion as well as an operator token with a second factor; every other admin request gets 403 `access-required`. Device routes sign their own requests, and the health endpoints are open.
 
 ```bash
 ssh -N -L 8090:127.0.0.1:8090 escrow-staging         # then http://localhost:8090
@@ -64,6 +74,31 @@ file names):
 ssh escrow-staging 'cd /opt/escrow && rm -f postgres/primary.fenced && docker compose down -v &&
     sudo find wal-archive backups -mindepth 1 -delete && bin/db-setup && docker compose up -d'
 ```
+
+## The apps and Keycloak
+
+`deploy-apps.sh` builds the customer web app and the console for staging (their Keycloak issuer is `https://escrow-staging.rfh.et/auth/realms/escrow`) and swaps them in on the server. It does not run from CI yet: run it after changing `apps/web` or `apps/backoffice`.
+
+```bash
+infra/staging/deploy-apps.sh            # both; or: web | console
+```
+
+**Keycloak** runs from the realm in `infra/keycloak/escrow-realm.json`, imported on first start; `bin/keycloak-setup` (run by `setup-server.sh`) points `escrow-web` and `escrow-backoffice` at staging's URLs. A later change to the realm file is not re-imported: make it in Keycloak too, or reset Keycloak's database. Its admin console is reached over SSH only:
+
+```bash
+ssh -N -L 8180:127.0.0.1:8180 escrow-staging    # then http://localhost:8180/auth/admin, user admin,
+                                                # password KEYCLOAK_ADMIN_PASSWORD in /opt/escrow/.env
+```
+
+**Operators** sign in to the console through Cloudflare Access (their email must be in the Access application's policy), then Keycloak with a password and a TOTP code. Create one with a temporary password, printed once:
+
+```bash
+ssh escrow-staging /opt/escrow/bin/keycloak-operator <username> [email]
+```
+
+**The console's hostname** is an `A` record `escrow-console-staging` → `<server IP>`, **proxied** (orange cloud), in the `rfh.et` zone. Cloudflare's SSL mode for the zone is "full", so Caddy's own certificate (`tls internal`) is enough behind it. Change the zone to "full (strict)" only after giving that site a publicly trusted or Cloudflare Origin CA certificate. `escrow-staging.rfh.et` stays DNS only: payment phones pin its certificate chain (ISRG roots).
+
+**Payment phones.** Staging pins its own release signing certificate (`DEVICES_ATTESTATION_SIGNING_CERT_SHA256`) and command key (`DEVICES_COMMAND_KEY_PRIVATE_KEY`); both were generated for staging only and are kept off the server too, never in the repo. The device gateway is off, so an enrolled phone attests, polls and uploads SMS, but is never sent a payout.
 
 ## Server setup
 

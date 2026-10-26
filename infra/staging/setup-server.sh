@@ -16,21 +16,27 @@ ssh "$host" 'set -e
     sudo install -d -o "$(id -un)" -g "$(id -gn)" -m 755 /opt/escrow /opt/escrow/bin
     sudo install -d -o 70 -g 70 -m 700 /opt/escrow/wal-archive
     install -d -m 700 /opt/escrow/backups
-    install -d -m 755 /opt/escrow/postgres
+    install -d -m 755 /opt/escrow/postgres /opt/escrow/keycloak /opt/escrow/web /opt/escrow/console
     (umask 077; touch /opt/escrow/.env)
-    for var in POSTGRES_PASSWORD REPLICATION_PASSWORD; do
+    for var in POSTGRES_PASSWORD REPLICATION_PASSWORD KEYCLOAK_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD; do
         grep -q "^$var=" /opt/escrow/.env || printf "%s=%s\n" "$var" "$(openssl rand -hex 24)" >>/opt/escrow/.env
     done
-    [ -f /opt/escrow/backend.env ] || install -m 600 /dev/null /opt/escrow/backend.env'
+    [ -f /opt/escrow/backend.env ] || install -m 600 /dev/null /opt/escrow/backend.env
+    [ -f /opt/escrow/keycloak.env ] || install -m 600 /dev/null /opt/escrow/keycloak.env'
 
 scp -q "$here/compose.yml" "$here/Dockerfile" "$host:/opt/escrow/"
-scp -q "$here"/{receive-deploy,db-setup,db-failover,db-rebuild,pg-backup} "$host:/opt/escrow/bin/"
+scp -q "$here"/{receive-deploy,db-setup,db-failover,db-rebuild,pg-backup,keycloak-setup,keycloak-operator} "$host:/opt/escrow/bin/"
 scp -q "$here"/postgres/* "$host:/opt/escrow/postgres/"
+# Keycloak: the realm, and the customer phone sign-in provider built from this checkout.
+(cd "$here/../../backend" && ./gradlew --quiet :keycloak-phone-otp:jar)
+scp -q "$here/../keycloak/escrow-realm.json" "$here/../../identity/keycloak-phone-otp/build/libs/escrow-phone-otp.jar" \
+    "$host:/opt/escrow/keycloak/"
 ssh "$host" 'chmod 755 /opt/escrow/bin/*'
 
-# The database pair (README.md, "Database"), then the nightly base backup.
+# The database pair (README.md, "Database"), Keycloak on it, then the nightly base backup.
 ssh "$host" 'set -e
     /opt/escrow/bin/db-setup
+    /opt/escrow/bin/keycloak-setup
     echo "17 2 * * * $(id -un) /opt/escrow/bin/pg-backup >>/opt/escrow/backups/pg-backup.log 2>&1" |
         sudo tee /etc/cron.d/escrow-pg-backup >/dev/null'
 

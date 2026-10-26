@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Fit the imported realm to staging (docs/IDENTITY.md); installed as /opt/escrow/bin/keycloak-setup and run by
+# setup-server.sh. The realm file names localhost apps only; here the web app and the console have their staging URLs.
+# Idempotent.
+set -euo pipefail
+
+cd "${ESCROW_ROOT:-/opt/escrow}"
+WEB=https://escrow-staging.rfh.et
+CONSOLE=https://escrow-console-staging.rfh.et
+
+docker compose up -d keycloak
+for _ in $(seq 90); do
+    docker compose exec -T keycloak bash -c 'exec 3<>/dev/tcp/127.0.0.1/9000 && printf "GET /auth/health/ready HTTP/1.0\r\n\r\n" >&3 && grep -q "\"UP\"" <&3' \
+        </dev/null 2>/dev/null && break
+    sleep 2
+done
+
+# kcadm runs inside the container with the bootstrap admin; the password never reaches a command line here.
+docker compose exec -T -e WEB="$WEB" -e CONSOLE="$CONSOLE" keycloak bash -s <<'IN'
+set -euo pipefail
+kc=/opt/keycloak/bin/kcadm.sh
+$kc config credentials --server http://127.0.0.1:8080/auth --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" \
+    --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null
+client() { $kc get clients -r escrow -q clientId="$1" --fields id --format csv --noquotes; }
+web=$(client escrow-web)
+console=$(client escrow-backoffice)
+$kc update "clients/$web" -r escrow -s "redirectUris=[\"$WEB/*\"]" -s "webOrigins=[\"$WEB\"]" \
+    -s "attributes.\"post.logout.redirect.uris\"=$WEB/*"
+$kc update "clients/$console" -r escrow -s "redirectUris=[\"$CONSOLE/*\"]" -s "webOrigins=[\"$CONSOLE\"]" \
+    -s "attributes.\"post.logout.redirect.uris\"=$CONSOLE/*"
+echo "keycloak-setup: escrow-web -> $WEB, escrow-backoffice -> $CONSOLE"
+IN

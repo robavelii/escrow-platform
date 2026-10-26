@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -24,11 +26,15 @@ fun GateScreen(
     testBuild: Boolean = false,
     readiness: PayoutReadiness? = null,
     onStorePin: (CharArray) -> Boolean = { false },
+    gateway: GatewayView? = null,
+    onEnrol: (String, String) -> Unit = { _, _ -> },
+    onStartGateway: () -> Unit = {},
+    onStopGateway: () -> Unit = {},
 ) {
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize()) {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier.padding(24.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -50,6 +56,7 @@ fun GateScreen(
                         Text(stringResource(R.string.gate_allowed_title), style = MaterialTheme.typography.headlineSmall)
                         Text(stringResource(R.string.gate_allowed_body))
                         readiness?.let { PayoutSetup(it, onStorePin) }
+                        gateway?.let { GatewayPanel(it, onEnrol, onStartGateway, onStopGateway) }
                     }
                 }
             }

@@ -167,8 +167,11 @@ class SmsUploader(
     private val api: DeviceApi,
     private val signer: RequestSigner,
 ) {
-    fun upload(): Int {
-        var sent = 0
+    fun upload(): Int = uploadAll().size
+
+    /** Posts every pending SMS, oldest first, until one fails. The ones the backend now has. */
+    fun uploadAll(): List<SmsEvent> {
+        val sent = mutableListOf<SmsEvent>()
         for (event in outbox.pending()) {
             try {
                 api.smsEvent(signer, event)
@@ -176,7 +179,7 @@ class SmsUploader(
                 break
             }
             outbox.markSent(event.dedupeKey)
-            sent++
+            sent += event
         }
         return sent
     }

@@ -2,6 +2,7 @@ package et.escrow.ussdmanager
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -14,12 +15,15 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import et.escrow.ussdmanager.device.EnrolmentOutcome
+import et.escrow.ussdmanager.gateway.Gateway
 import et.escrow.ussdmanager.integrity.AndroidIntegrity
 import et.escrow.ussdmanager.integrity.GateDecision
 import et.escrow.ussdmanager.integrity.IntegrityGate
 import et.escrow.ussdmanager.sms.InboxScanner
 import et.escrow.ussdmanager.sms.Sms
 import et.escrow.ussdmanager.ui.GateScreen
+import et.escrow.ussdmanager.ui.GatewayView
 import et.escrow.ussdmanager.ui.PayoutReadiness
 import et.escrow.ussdmanager.ussd.Ussd
 import et.escrow.ussdmanager.ussd.UssdAccessibilityService
@@ -29,14 +33,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 class MainActivity : ComponentActivity() {
     private lateinit var gate: IntegrityGate
     private var decision by mutableStateOf<GateDecision?>(null)
     private var readiness by mutableStateOf<PayoutReadiness?>(null)
+    private var gateway by mutableStateOf<GatewayView?>(null)
 
     private val smsPermissions =
-        arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.CALL_PHONE)
+        arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.CALL_PHONE) +
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()
 
     private val requestSms =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
@@ -56,6 +63,16 @@ class MainActivity : ComponentActivity() {
                 testBuild = BuildConfig.ADB_TEST_BUILD,
                 readiness = readiness,
                 onStorePin = ::storePin,
+                gateway = gateway,
+                onEnrol = ::enrol,
+                onStartGateway = {
+                    Gateway.start(applicationContext)
+                    gateway = gatewayView()
+                },
+                onStopGateway = {
+                    Gateway.stop(applicationContext)
+                    gateway = gatewayView()
+                },
             )
         }
 
@@ -67,8 +84,13 @@ class MainActivity : ComponentActivity() {
                     if (decision == GateDecision.Allowed) {
                         ensureSmsAccess()
                         readiness = payoutReadiness()
+                        gateway = gatewayView()
                     }
-                    delay(REVERIFY_INTERVAL)
+                    // The gateway's status changes on its own; the gate itself is re-run every 15 minutes.
+                    repeat((REVERIFY_INTERVAL / STATUS_INTERVAL).toInt()) {
+                        delay(STATUS_INTERVAL)
+                        if (decision == GateDecision.Allowed) gateway = gatewayView(gateway?.message)
+                    }
                 }
             }
         }
@@ -98,6 +120,39 @@ class MainActivity : ComponentActivity() {
         return stored
     }
 
+    private fun gatewayView(message: String? = null): GatewayView {
+        val enrolled = Gateway.state(applicationContext).current()
+        return GatewayView(
+            serverConfigured = Gateway.api() != null && BuildConfig.COMMAND_PUBLIC_KEY.isNotEmpty(),
+            enrolledAs = enrolled?.let { "${it.label} (${it.deviceId.take(8)})" },
+            status = Gateway.status,
+            message = message,
+        )
+    }
+
+    /** Enrols with the console's one-time code, off the main thread, and starts the gateway when it worked. */
+    private fun enrol(
+        code: String,
+        label: String,
+    ) {
+        if (decision != GateDecision.Allowed) return
+        val enroller = Gateway.enroller(applicationContext) ?: return
+        gateway = gatewayView().copy(busy = true, message = getString(R.string.enrol_working))
+        lifecycleScope.launch {
+            val outcome = withContext(Dispatchers.IO) { enroller.enrol(code, label) }
+            val message =
+                when (outcome) {
+                    is EnrolmentOutcome.Enrolled -> {
+                        Gateway.enrolmentTicket = outcome.ticket
+                        Gateway.start(applicationContext)
+                        getString(R.string.enrol_done)
+                    }
+                    is EnrolmentOutcome.Refused -> outcome.message
+                }
+            gateway = gatewayView(message)
+        }
+    }
+
     private fun rescanInbox() {
         val context = applicationContext
         lifecycleScope.launch(Dispatchers.IO) { InboxScanner(context, Sms.ingest(context)).rescan() }
@@ -108,9 +163,11 @@ class MainActivity : ComponentActivity() {
         // Leaving the foreground relocks the app; access requires a fresh check on return.
         decision = null
         readiness = null
+        gateway = null
     }
 
     private companion object {
         val REVERIFY_INTERVAL = 15.minutes
+        val STATUS_INTERVAL = 5.seconds
     }
 }

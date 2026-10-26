@@ -67,6 +67,10 @@ class KeycloakLoginTest
         private val json = JsonMapper()
         private val tag = UUID.randomUUID().toString().takeLast(8)
 
+        /** The throwaway users' passwords, made up for each run of this test's own Keycloak. */
+        private val buyerPassword = UUID.randomUUID().toString()
+        private val operatorPassword = UUID.randomUUID().toString()
+
         private fun form(vararg fields: Pair<String, String>) =
             fields.joinToString("&") { (k, v) -> URLEncoder.encode(k, Charsets.UTF_8) + "=" + URLEncoder.encode(v, Charsets.UTF_8) }
 
@@ -107,13 +111,17 @@ class KeycloakLoginTest
                                 "username" to "buyer-$tag",
                                 "enabled" to true,
                                 "realmRoles" to listOf("customer"),
-                                "credentials" to listOf(mapOf("type" to "password", "value" to "pw-buyer", "temporary" to false)),
+                                "credentials" to listOf(mapOf("type" to "password", "value" to buyerPassword, "temporary" to false)),
                             ),
                             mapOf(
                                 "username" to "operator-$tag",
                                 "enabled" to true,
                                 "realmRoles" to listOf("operator"),
-                                "credentials" to listOf(mapOf("type" to "password", "value" to "pw-operator", "temporary" to false), otp),
+                                "credentials" to
+                                    listOf(
+                                        mapOf("type" to "password", "value" to operatorPassword, "temporary" to false),
+                                        otp,
+                                    ),
                             ),
                         ),
                 )
@@ -321,14 +329,16 @@ class KeycloakLoginTest
             assertEquals(403, api("/admin/v1/me", customer.accessToken).statusCode())
 
             // The back-office refuses anyone who is not an operator, before any second factor.
-            val refused = login(BACKOFFICE, BACKOFFICE_REDIRECT, password("buyer-$tag", "pw-buyer"))
+            val refused = login(BACKOFFICE, BACKOFFICE_REDIRECT, password("buyer-$tag", buyerPassword))
             assertTrue(refused is Login.Stopped && refused.page.contains("Access denied"), "a customer cannot sign in to the back-office")
 
             // An operator needs the second factor, and the token says so.
-            val stopped = login(BACKOFFICE, BACKOFFICE_REDIRECT, password("operator-$tag", "pw-operator"))
+            val stopped = login(BACKOFFICE, BACKOFFICE_REDIRECT, password("operator-$tag", operatorPassword))
             assertTrue(stopped is Login.Stopped, "no back-office token without the OTP step")
             val operator =
-                assertNotNull(login(BACKOFFICE, BACKOFFICE_REDIRECT, password("operator-$tag", "pw-operator", otp = true)) as? Login.Token)
+                assertNotNull(
+                    login(BACKOFFICE, BACKOFFICE_REDIRECT, password("operator-$tag", operatorPassword, otp = true)) as? Login.Token,
+                )
             assertEquals(listOf("operator"), roles(operator.claims), "the back-office token carries the operator role only")
             assertTrue("otp" in amr(operator.claims))
             val admin = api("/admin/v1/me", operator.accessToken)

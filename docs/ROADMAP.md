@@ -109,4 +109,4 @@ Details are in [`VERIFY_ET_PLAN.md`](VERIFY_ET_PLAN.md) §10.
 - [ ] Escrow Telebirr wallet registered under the account's bank accounts
 - [ ] `verify_only_cap` decided (default 2,000 ETB)
 - [x] SMS provider: AfroMessage (https://www.afromessage.com/developers). The key is on the staging server (`AFROMESSAGE_API_KEY` in `/opt/escrow/backend.env`) for Keycloak there; checked against the API 2026-10-26.
-- [ ] we need final comprehensive manual(doc) of the complete steps and workflows of the system to test every item end to end. And deployment procedures
+- [x] A manual of every workflow to test end to end, and the deployment procedures: [MANUAL.md](MANUAL.md). It is updated as staging gains real money (its section 7).

@@ -5,7 +5,7 @@
     <string name="gate_denied_title">Access denied</string>
     <string name="gate_denied_body">This device failed its integrity check. The app stays locked until an operator investigates.</string>
     <string name="gate_allowed_title">Device integrity verified</string>
-    <string name="gate_allowed_body">Local checks passed. Remote attestation and payment commands are not enabled in this build.</string>
+    <string name="gate_allowed_body">Local checks passed. The backend checks this phone again when it enrols and every 15 minutes after.</string>
     <string name="gate_details_header">Failed checks (debug and test builds only)</string>
     <string name="gate_test_build">TEST BUILD: USB debugging allowed. Cannot enrol with the backend.</string>
     <string name="ussd_service_label">USSD Manager payouts</string>
@@ -19,4 +19,15 @@
     <string name="pin_invalid">A PIN is 4 to 8 digits.</string>
     <string name="ussd_service_off">The payout accessibility service is off. Turn on "USSD Manager payouts" in Settings → Accessibility.</string>
     <string name="ussd_other_services">Other accessibility services are on. Payouts are refused until they are turned off.</string>
+    <string name="gateway_title">Escrow backend</string>
+    <string name="gateway_no_server">This build has no server configured: it can check itself but cannot enrol.</string>
+    <string name="enrol_hint">In the console, Devices → Issue enrolment code, then type the code here. It works once, within 30 minutes.</string>
+    <string name="enrol_code">Enrolment code</string>
+    <string name="enrol_label">Name for this phone</string>
+    <string name="enrol_button">Enrol this phone</string>
+    <string name="gateway_enrolled_as">Enrolled as %1$s</string>
+    <string name="gateway_start">Start</string>
+    <string name="gateway_stop">Stop</string>
+    <string name="enrol_working">Enrolling: attesting this phone to the backend…</string>
+    <string name="enrol_done">Enrolled. The gateway is starting.</string>
 </resources>

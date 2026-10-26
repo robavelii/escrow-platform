@@ -7,6 +7,11 @@
     <uses-permission android:name="android.permission.READ_SMS" />
     <!-- Starts the *127# USSD session for a payout (roadmap 3.4). -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- The device API (pinned TLS), and the foreground service that keeps the gateway running with the screen off. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A dedicated phone with a Telebirr SIM: without telephony there is nothing for this app to do. -->
     <uses-feature
         android:name="android.hardware.telephony"
@@ -56,6 +61,16 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/ussd_accessibility" />
+        </service>
+
+        <!-- The gateway loop (gateway/AndroidGateway.kt). Not exported: only this app starts it. -->
+        <service
+            android:name=".gateway.GatewayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="The escrow platform's dedicated payment phone: keeps its signed connection to the backend open to receive payout commands and report Telebirr SMS." />
         </service>
 
         <!-- Library receiver for baseline-profile installs over ADB. Not needed by an internal sideloaded app,

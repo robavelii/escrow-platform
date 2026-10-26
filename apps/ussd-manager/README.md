@@ -2,7 +2,19 @@
 
 Internal native Android app (Kotlin, Jetpack Compose) that runs on the dedicated escrow phone. See `docs/DEVICE_GATEWAY_PLAN.md`.
 
-This build contains the **boot integrity gate** and the **command channel** components (enrolment, signed long-poll, ticket refresh, and the crash-safe journal; see [`docs/DEVICE_API.md`](../../docs/DEVICE_API.md)). It also contains **Telebirr SMS ingest** and the **USSD executor** (3.4), which runs PAYOUT commands through `*127#` from a signed menu script. The service loop that feeds it commands arrives with the device gateway provider (3.5).
+This build contains the **boot integrity gate**, the **command channel** (enrolment, signed long-poll, ticket refresh, the crash-safe journal; see [`docs/DEVICE_API.md`](../../docs/DEVICE_API.md)), **Telebirr SMS ingest**, the **USSD executor** (3.4), which runs PAYOUT commands through `*127#` from a signed menu script, and the **gateway** that runs them all once the phone is enrolled.
+
+## Gateway
+
+Once the integrity gate passes, the main screen offers **enrolment**: in the console, Devices → *Issue enrolment code*, then type the code here within 30 minutes. The phone creates its hardware device key, attested over the enrolment challenge; the backend checks the attestation (the release signing certificate, package and boot state) and the code. Then the **gateway** starts: a foreground service (`gateway/AndroidGateway.kt`, not exported) with one thread ticking `GatewayLoop`, so no two USSD sessions overlap:
+
+1. **Integrity** again every 15 minutes. A failure is reported (`events/integrity-failed`, which quarantines the device) and stops the gateway for good.
+2. **SMS** from the outbox is posted.
+3. **Balance**: after a credit SMS, and at least every 15 minutes, a `*127#` balance check, posted as `events/balance` (`USSD`). Device deposits fund only on a balance delta. It runs only once the BALANCE_CHECK flow's closing screen, with `(?<balance>…)`, is recorded in the menu script; until then nothing is posted and such deposits wait for an operator.
+4. **Menu script**: fetched when there is none and hourly; only a newer one signed by the command key is installed.
+5. **Commands**: one long poll, then the command, through the journal.
+
+After a reboot the gateway waits for someone to open the app (the PIN vault needs the phone unlocked). Start and Stop are on the main screen.
 
 ## Integrity gate
 

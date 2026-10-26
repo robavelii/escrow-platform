@@ -140,7 +140,16 @@ class DeviceApi(
                     val json = json(response)
                     EnrolResult.Enrolled(json.getString("deviceId"), ticket(json))
                 }
-                403 -> EnrolResult.AttestationFailed(json(response).optString("failure", "UNKNOWN"))
+                // 403 is both a refused attestation and a wrong, used or expired code: the problem type tells which.
+                403 -> {
+                    val problem = runCatching { json(response) }.getOrDefault(JSONObject())
+                    val type = problem.optString("type", "status 403")
+                    if (type.endsWith("attestation-failed")) {
+                        EnrolResult.AttestationFailed(problem.optString("failure", "UNKNOWN"))
+                    } else {
+                        EnrolResult.Refused(type)
+                    }
+                }
                 else -> EnrolResult.Refused(problemType(response))
             }
         }
@@ -242,6 +251,37 @@ class DeviceApi(
                 .put("parsed", fields)
         expectOk(call("POST", "events/sms", body, signer, ticket = null))
     }
+
+    /**
+     * The current menu script envelope as served (`{"script", "signature"}`). Verified by the menu script store, which
+     * installs only a newer script signed by the command key, never by this call.
+     */
+    fun menuScript(
+        signer: RequestSigner,
+        ticket: Ticket,
+    ): String =
+        call("GET", "menu-script", null, signer, ticket).use { response ->
+            if (response.code != 200) throw unexpected(response)
+            response.body.string()
+        }
+
+    /** A wallet balance this device read (`USSD` from a `*127#` check, `SMS` from a message). The backend's verdict. */
+    fun balanceEvent(
+        signer: RequestSigner,
+        balance: String,
+        observedAt: Instant,
+        source: String,
+    ): String =
+        call(
+            "POST",
+            "events/balance",
+            JSONObject().put("balance", balance).put("observedAt", observedAt.toString()).put("source", source),
+            signer,
+            ticket = null,
+        ).use { response ->
+            if (response.code != 200) throw unexpected(response)
+            json(response).optString("status", "")
+        }
 
     fun reportIntegrityFailure(
         signer: RequestSigner,

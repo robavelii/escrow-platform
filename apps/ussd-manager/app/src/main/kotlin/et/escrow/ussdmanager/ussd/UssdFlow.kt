@@ -152,6 +152,8 @@ class FlowRunner(
                         driver.reply(typed[action.field] ?: script.values.getValue(action.field))
                     }
                 MenuScript.Action.Final -> {
+                    // A balance check reads the balance off its closing screen.
+                    if ("(?<balance>" in step.expect.pattern) match.groups["balance"]?.value?.let { captured["balance"] = it.trim() }
                     runCatching { driver.press(current.buttons.firstOrNull { it.equals("OK", ignoreCase = true) } ?: "OK") }
                     return FlowOutcome.Completed(transcript, captured, redact(current.text, typed + captured))
                 }

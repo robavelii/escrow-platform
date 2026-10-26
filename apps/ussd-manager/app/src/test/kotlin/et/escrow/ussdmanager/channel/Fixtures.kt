@@ -190,6 +190,19 @@ class FakeBackend(
     @Volatile var ticketRequired = false
 
     @Volatile var failNextResults = 0
+
+    /** The envelope `GET /menu-script` serves; 503 while null. */
+    @Volatile var menuScript: String? = null
+
+    val balances = CopyOnWriteArrayList<JSONObject>()
+
+    /** SMS and BALANCE, in the order they arrived. */
+    val order = CopyOnWriteArrayList<String>()
+    val integrityFailures = CopyOnWriteArrayList<String>()
+    val enrolments = CopyOnWriteArrayList<JSONObject>()
+
+    /** The one code enrolment accepts. */
+    var enrolmentCode = "7K3QX9MZP2DW"
     var ticketSeconds = 900L
     private val nonces = mutableMapOf<String, ByteArray>()
     private var issued = 0
@@ -197,25 +210,15 @@ class FakeBackend(
     override fun dispatch(request: RecordedRequest): MockResponse {
         val path = request.path ?: return MockResponse().setResponseCode(404)
         val body = request.body.readByteArray()
+        // Enrolment is unsigned: the device has no key the backend knows yet.
+        if (path.endsWith("/enrolment/challenge")) return challenge()
+        if (path.endsWith("/enrolment")) return enrol(JSONObject(String(body)))
         if (!signedProperly(request, path, body)) {
             badSignatures += path
             return problem(401, "request-signature")
         }
         return when {
-            path.endsWith("/attestation/challenge") -> {
-                val nonce = ByteArray(32) { (issued + it).toByte() }
-                val id = "challenge-${++issued}"
-                nonces[id] = nonce
-                json(
-                    200,
-                    JSONObject()
-                        .put(
-                            "challengeId",
-                            id,
-                        ).put("nonce", RequestSigner.b64(nonce))
-                        .put("expiresAt", Instant.now().plusSeconds(300).toString()),
-                )
-            }
+            path.endsWith("/attestation/challenge") -> challenge()
             path.endsWith("/attestation") -> attest(JSONObject(String(body)))
             path.endsWith("/commands/next") ->
                 when {
@@ -245,16 +248,60 @@ class FakeBackend(
                 results += JSONObject(String(body)).put("id", path.substringAfter("/commands/").substringBefore("/result"))
                 MockResponse().setResponseCode(204)
             }
+            path.endsWith("/menu-script") ->
+                when {
+                    request.getHeader("Authorization")?.startsWith("Ticket ") != true -> problem(401, "ticket-required")
+                    else -> menuScript?.let { MockResponse().setResponseCode(200).setBody(it) } ?: problem(503, "menu-script-unavailable")
+                }
+            path.endsWith("/events/balance") -> {
+                order += "BALANCE"
+                balances += JSONObject(String(body))
+                json(200, JSONObject().put("status", "MATCHED"))
+            }
+            path.endsWith("/events/integrity-failed") -> {
+                integrityFailures += JSONObject(String(body)).getString("reason")
+                MockResponse().setResponseCode(204)
+            }
             path.endsWith("/events/sms") -> {
                 if (failNextSms > 0) {
                     failNextSms--
                     return MockResponse().setResponseCode(503)
                 }
+                order += "SMS"
                 smsEvents += JSONObject(String(body))
                 MockResponse().setResponseCode(204)
             }
             else -> MockResponse().setResponseCode(404)
         }
+    }
+
+    private fun challenge(): MockResponse {
+        val nonce = ByteArray(32) { (issued + it).toByte() }
+        val id = "challenge-${++issued}"
+        nonces[id] = nonce
+        return json(
+            200,
+            JSONObject()
+                .put("challengeId", id)
+                .put("nonce", RequestSigner.b64(nonce))
+                .put("expiresAt", Instant.now().plusSeconds(300).toString()),
+        )
+    }
+
+    private fun enrol(body: JSONObject): MockResponse {
+        enrolments += body
+        nonces.remove(body.getString("challengeId")) ?: return problem(409, "challenge")
+        if (attestationOutcome == 403) {
+            return json(403, JSONObject().put("type", "urn:escrow:problem:attestation-failed").put("failure", "BOOTLOADER_UNLOCKED"))
+        }
+        if (body.getString("enrolmentCode") != enrolmentCode) return problem(403, "enrolment-code")
+        return json(
+            201,
+            JSONObject()
+                .put("deviceId", deviceId)
+                .put("ticket", "ticket-${++issued}")
+                .put("ticketExpiresAt", Instant.now().plusSeconds(ticketSeconds).toString()),
+        )
     }
 
     private fun attest(body: JSONObject): MockResponse {

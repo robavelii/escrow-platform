@@ -291,12 +291,19 @@ class KeycloakLoginTest
             val me = api("/v1/me", customer.accessToken)
             assertEquals(200, me.statusCode(), me.body())
 
-            // Another code for the same number at once is refused (the test realm waits 2 s between sends, a real one 60 s).
+            // Asking for another code at once is refused, and sends nothing (the test realm waits 5 s between codes to a
+            // number, a real one 60 s).
+            val other = number()
             val sent = SMS.size
-            val tooSoon = login(WEB, WEB_REDIRECT, phone(number))
+            val tooSoon =
+                login(
+                    WEB,
+                    WEB_REDIRECT,
+                    Steps { page, submit -> submit(submit(page, listOf("phone" to other)).body(), listOf("resend" to "")) },
+                )
             assertTrue(tooSoon is Login.Stopped && tooSoon.page.contains("seconds before asking for another code"))
-            assertEquals(sent, SMS.size, "no second SMS within the wait")
-            Thread.sleep(2_100)
+            assertEquals(sent + 1, SMS.size, "the first code went, the immediate second did not")
+            Thread.sleep(5_100)
 
             // The same number typed another way is the same person, not a second account.
             val again = assertNotNull(login(WEB, WEB_REDIRECT, phone(e164)) as? Login.Token)
@@ -396,7 +403,7 @@ class KeycloakLoginTest
                                 ),
                             ),
                             "/opt/keycloak/providers/escrow-phone-otp.jar",
-                        ).withCommand("start-dev", "--import-realm", "--spi-authenticator--phone-otp--resend-after=2")
+                        ).withCommand("start-dev", "--import-realm", "--spi-authenticator--phone-otp--resend-after=5")
                         .withExposedPorts(8080)
                         .waitingFor(
                             Wait.forHttp("/realms/escrow/.well-known/openid-configuration").withStartupTimeout(Duration.ofMinutes(4)),

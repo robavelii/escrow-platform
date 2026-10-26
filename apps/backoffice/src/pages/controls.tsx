@@ -16,6 +16,16 @@ export function Controls() {
   );
   const setFlag = useRequestApproval("SET_FLAG");
   const setLimit = useRequestApproval("SET_LIMIT");
+  const lowerLimit = useAction(
+    ({ name, centimes, reason }: { name: string; centimes: number; reason: string }) =>
+      unwrap(
+        api.POST("/admin/v1/controls/limits/{name}/lower", {
+          params: { header: idempotent(), path: { name: name as never } },
+          body: { value: { minor: String(centimes), currency: "ETB" }, reason },
+        }),
+      ),
+    "Lowered.",
+  );
   return (
     <Space direction="vertical" style={{ width: "100%" }} size="large">
       <Typography.Title level={4}>Controls</Typography.Title>
@@ -71,19 +81,32 @@ export function Controls() {
             {
               title: "",
               render: (_, limit) => (
-                <ActionButton<{ birr: number; reason: string }>
-                  label="Request change"
-                  title={`Change ${limit.name}`}
-                  description="A second operator must approve."
-                  onSubmit={({ birr: value, reason }) =>
-                    setLimit.mutateAsync({ payload: { name: limit.name, value: Math.round(value * 100) }, reason })
-                  }
-                >
-                  <Form.Item name="birr" label="New value (ETB)" rules={[{ required: true }]}>
-                    <InputNumber min={0.01} step={100} precision={2} style={{ width: "100%" }} />
-                  </Form.Item>
-                  <ReasonField />
-                </ActionButton>
+                <Space>
+                  <ActionButton<{ birr: number; reason: string }>
+                    label="Lower now"
+                    title={`Lower ${limit.name}`}
+                    description="One operator may lower a limit at once: a lower limit only holds money back. Raising it again needs a second operator."
+                    onSubmit={({ birr: value, reason }) => lowerLimit.mutateAsync({ name: limit.name, centimes: Math.round(value * 100), reason })}
+                  >
+                    <Form.Item name="birr" label="New value (ETB), below the current one" rules={[{ required: true }]}>
+                      <InputNumber min={0.01} max={Number(limit.value.minor) / 100 - 0.01} step={1} precision={2} style={{ width: "100%" }} />
+                    </Form.Item>
+                    <ReasonField />
+                  </ActionButton>
+                  <ActionButton<{ birr: number; reason: string }>
+                    label="Request change"
+                    title={`Change ${limit.name}`}
+                    description="A second operator must approve."
+                    onSubmit={({ birr: value, reason }) =>
+                      setLimit.mutateAsync({ payload: { name: limit.name, value: Math.round(value * 100) }, reason })
+                    }
+                  >
+                    <Form.Item name="birr" label="New value (ETB)" rules={[{ required: true }]}>
+                      <InputNumber min={0.01} step={100} precision={2} style={{ width: "100%" }} />
+                    </Form.Item>
+                    <ReasonField />
+                  </ActionButton>
+                </Space>
               ),
             },
           ]}

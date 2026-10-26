@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { ActionButton, Failed, useLoad } from "@/components/ui";
 import { useI18n } from "@/i18n/I18n";
-import { api, type Escrow, idempotent, type Schemas, unwrap } from "@/lib/api";
+import { api, ApiProblem, type Escrow, idempotent, type Schemas, unwrap } from "@/lib/api";
 import { birr } from "@/lib/money";
 import { extractReference } from "@/lib/reference";
 
@@ -153,6 +153,12 @@ function Funding({ escrowId, canPay, onPaid }: { escrowId: string; canPay: boole
   return (
     <section className="card">
       <h2>{t.howToPay}</h2>
+      {canPay && funding.error instanceof ApiProblem && funding.error.type === "no-wallet" && (
+        <p className="error" role="alert">{t.fundingClosed}</p>
+      )}
+      {canPay && funding.error !== undefined && !(funding.error instanceof ApiProblem && funding.error.type === "no-wallet") && (
+        <Failed error={funding.error} retry={funding.reload} />
+      )}
       {canPay && f?.device && (
         <>
           <p>{t.payStep1}</p>

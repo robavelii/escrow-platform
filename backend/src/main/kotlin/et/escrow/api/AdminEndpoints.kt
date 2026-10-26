@@ -18,6 +18,7 @@ import et.escrow.api.contract.admin.model.ControlsLimitsInner
 import et.escrow.api.contract.admin.model.Decision
 import et.escrow.api.contract.admin.model.DeviceList
 import et.escrow.api.contract.admin.model.DeviceListItemsInner
+import et.escrow.api.contract.admin.model.EnrolmentCode
 import et.escrow.api.contract.admin.model.EscrowDetail
 import et.escrow.api.contract.admin.model.EscrowDetailClaimsInner
 import et.escrow.api.contract.admin.model.EscrowDetailPayoutsInner
@@ -25,6 +26,7 @@ import et.escrow.api.contract.admin.model.EscrowSummary
 import et.escrow.api.contract.admin.model.EscrowSummaryList
 import et.escrow.api.contract.admin.model.LedgerEntries
 import et.escrow.api.contract.admin.model.LedgerEntriesItemsInner
+import et.escrow.api.contract.admin.model.LowerLimit
 import et.escrow.api.contract.admin.model.PayoutList
 import et.escrow.api.contract.admin.model.PayoutListItemsInner
 import et.escrow.api.contract.admin.model.Reason
@@ -38,6 +40,8 @@ import et.escrow.api.contract.admin.model.ReceiptLookupRequest
 import et.escrow.api.contract.admin.model.ReturnList
 import et.escrow.api.contract.admin.model.ReturnListItemsInner
 import et.escrow.audit.AuditTrail
+import et.escrow.devices.EnrolmentCodes
+import et.escrow.devices.TooManyEnrolmentCodesException
 import et.escrow.escrow.EscrowService
 import et.escrow.escrow.EscrowView
 import et.escrow.identity.CurrentUsers
@@ -80,6 +84,7 @@ class AdminEndpoints(
     private val limits: Limits,
     private val alerts: Alerts,
     private val lookups: ReceiptLookups,
+    private val enrolmentCodes: EnrolmentCodes,
 ) : QueuesApi,
     AdminEscrowsApi,
     ApprovalsApi,
@@ -254,6 +259,30 @@ class AdminEndpoints(
         return ResponseEntity.ok(controls())
     }
 
+    /** One operator lowers a limit alone; raising it is SET_LIMIT maker-checker. */
+    override fun lowerLimit(
+        idempotencyKey: String,
+        name: String,
+        lowerLimit: LowerLimit,
+    ): ResponseEntity<Controls> {
+        val limit = Limit.entries.firstOrNull { it.name == name } ?: throw ApiProblem(HttpStatus.NOT_FOUND, "not-found", "No such limit.")
+        val value =
+            lowerLimit.value.minor
+                .toLongOrNull()
+                ?.let(DomainMoney::ofCentimes)
+                ?: throw ApiProblem(HttpStatus.BAD_REQUEST, "invalid-request", "The value is not an amount.")
+        val current = limits.get(limit)
+        if (!value.isPositive || value >= current) {
+            throw ApiProblem(
+                HttpStatus.BAD_REQUEST,
+                "invalid-request",
+                "${limit.name} is ${current.toPlainString()} ETB: the new value must be below it and above zero.",
+            )
+        }
+        limits.lower(limit, value, users.current().actor, lowerLimit.reason)
+        return ResponseEntity.ok(controls())
+    }
+
     override fun listAlerts(): ResponseEntity<AlertList> =
         ResponseEntity.ok(
             AlertList(
@@ -280,6 +309,24 @@ class AdminEndpoints(
     }
 
     // Devices ----------------------------------------------------------------------------------------------------------
+
+    /** A one-time code for the operator to type into a payment phone; shown once (DEVICE_API.md, "Enrolment"). */
+    override fun issueEnrolmentCode(idempotencyKey: String): ResponseEntity<EnrolmentCode> {
+        val issued =
+            try {
+                enrolmentCodes.issue(users.current().actor)
+            } catch (e: TooManyEnrolmentCodesException) {
+                throw ApiProblem(
+                    HttpStatus.CONFLICT,
+                    "too-many-enrolment-codes",
+                    "You already hold the most unused enrolment codes allowed.",
+                )
+            }
+        return ResponseEntity
+            .status(
+                HttpStatus.CREATED,
+            ).body(EnrolmentCode(issued.code, issued.expiresAt))
+    }
 
     override fun listDevices(): ResponseEntity<DeviceList> =
         ResponseEntity.ok(

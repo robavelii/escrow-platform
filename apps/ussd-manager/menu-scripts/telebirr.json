@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "operator": "telebirr",
-  "version": 1,
+  "version": 2,
   "code": "*127#",
-  "recordedAt": "2026-10-14",
+  "recordedAt": "2026-10-26",
   "values": {
     "comment": "Escrow payout"
   },
@@ -42,7 +42,8 @@
       { "expect": "^Welcome to telebirr\\n", "choose": "^Next$" },
       { "expect": "^Please select:\\n", "choose": "^My Account$" },
       { "expect": "^My Account\\n", "choose": "^Query Balance$" },
-      { "expect": "^Enter PIN$", "send": "pin" }
+      { "expect": "^Enter PIN$", "send": "pin" },
+      { "expect": "^Your request is being processed\\. Please wait for the confirmation short message from 127\\.$", "final": true }
     ]
   }
 }

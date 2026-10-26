@@ -95,6 +95,7 @@ object Gateway {
                     driver = AccessibilityUssdDriver(app),
                     pins = Ussd.pinVault(app),
                     otherAccessibilityServices = { otherAccessibilityServices(app) },
+                    sms = Sms.ingest(app),
                 ),
             integrity = {
                 when (val decision = gate.evaluate()) {

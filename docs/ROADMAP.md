@@ -81,8 +81,8 @@ Legend: ✅ merged · 🔨 in progress · ⬜ not started · ⛔ blocked on owne
 
 | # | PR | Acceptance criteria | Status |
 |---|---|---|---|
-| 5.1 | `ci: staging deployment` | Containers, IaC, and Postgres with a standby | 🔨 containers, CI deploys and the server scripts: robavelii/escrow#29, robavelii/escrow#30. Postgres with a synchronous standby, WAL archiving, nightly base backups, fenced failover and rebuild (infra/staging/README.md, "Database"), in review; rolling it out on the server ⛔ needs `setup-server.sh` run there. The standby is on the same host as the primary until there is a second machine. |
-| 5.2 | `test: load, chaos and recovery drills` | k6 meets the targets. Primary failover, worker kill mid-payout, and a restore drill all pass. | 🔨 in two parts: (1) `verify.sql`, worker kill mid-payout and logical restore in CI, the k6 harness, robavelii/escrow#63; (2) primary failover and point-in-time recovery drills in CI on staging's Postgres configuration, in review; k6 against the targets and the failover and restore on the server ⛔ need 5.1 on the server and a separate load machine |
+| 5.1 | `ci: staging deployment` | Containers, IaC, and Postgres with a standby | 🔨 containers, CI deploys and the server scripts: robavelii/escrow#29, robavelii/escrow#30. Postgres with a synchronous standby, WAL archiving, nightly base backups, fenced failover and rebuild (infra/staging/README.md, "Database"), robavelii/escrow#65, live on the server since 2026-10-26. The standby is on the same host as the primary, and the backups on its disk, until there is a second machine and an off-server bucket. |
+| 5.2 | `test: load, chaos and recovery drills` | k6 meets the targets. Primary failover, worker kill mid-payout, and a restore drill all pass. | 🔨 in two parts: (1) `verify.sql`, worker kill mid-payout and logical restore in CI, the k6 harness, robavelii/escrow#63; (2) primary failover and point-in-time recovery drills in CI on staging's Postgres configuration, robavelii/escrow#65, and run on the staging server 2026-10-26 (drills/README.md); k6 against the targets ⛔ needs a separate load machine |
 | 5.3 | `docs: demo script and runbooks` | The demo runs end to end, including the airplane-mode `UNKNOWN` safety demo | 🔨 docs/DEMO.md and docs/RUNBOOKS.md, robavelii/escrow#64; the rehearsal on staging with the payment phone ⛔ needs 5.1 |
 
 ## Phase 6: Native mobile apps (after the demo)
@@ -104,7 +104,7 @@ These start only after the demo, once the web app (4.6) has run with real users.
 
 Details are in [`VERIFY_ET_PLAN.md`](VERIFY_ET_PLAN.md) §10.
 
-- [ ] Verify.ET account. Confirm the Starter plan allows API keys. i have added verify.et api key on the server or .env check that if its misisng i will add it up
+- [ ] Verify.ET account. Confirm the Starter plan allows API keys. (Checked 2026-10-26: the key is not on the server. A GitHub secret cannot be read back and deploys ship only the jar, so it goes in `/opt/escrow/backend.env` as `VERIFY_ET_API_KEY`; see infra/staging/README.md.)
 - [ ] API key scoped to `verification:read` and `verification:write`, stored in the secret store as `VERIFY_ET_API_KEY`. Never put it in the repo or in chat.
 - [ ] Escrow Telebirr wallet registered under the account's bank accounts
 - [ ] `verify_only_cap` decided (default 2,000 ETB)

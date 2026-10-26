@@ -90,7 +90,9 @@ backend and Postgres share the same cores, say whether the harness works, not wh
 | 2026-10-20 | Load, 2,000 + 80 writes/s | same | ❌ the box saturates at ~1,100 req/s (p99 2.4–4 s). Not a verdict on the target: run on staging hardware |
 | 2026-10-20 | Primary failover | Dev container, Testcontainers | ✅ primary killed with 5 paid, none lost; 2 s from the kill to the first payout on the new primary; 40 paid once each, `verify.sql` clean |
 | 2026-10-20 | Point-in-time recovery | Dev container, Testcontainers | ✅ restored to the noted moment: the 10 escrows before it, none of the 10 after, `verify.sql` clean |
-| — | Primary failover, PITR, on the server | Staging | ⬜ run `db-failover`, `db-rebuild` and a restore once there |
+| 2026-10-26 | Primary failover | Staging server | ✅ `db-failover`: promoted in 1.5 s, backend on the new primary 0.2 s later; the last commit before it kept; a deploy-style `compose up` left the old primary fenced |
+| 2026-10-26 | Rebuild of the pair | Staging server | ✅ `db-rebuild`: 28 s with the backend down; everything written while failed over kept; standby streaming, synchronous again |
+| 2026-10-26 | Point-in-time recovery | Staging server | ✅ the README's restore of a `pg-backup` backup plus the WAL archive: 3 s, exactly what existed at the target and nothing after, `verify.sql` clean |
 
 The load runs found two problems, fixed with them:
 - Every authenticated request tried to insert its user (`INSERT … ON CONFLICT DO NOTHING`) before reading it: a

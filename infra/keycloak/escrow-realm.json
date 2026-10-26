@@ -2,6 +2,12 @@
   "realm": "escrow",
   "enabled": true,
   "displayName": "Escrow",
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "en",
+    "am"
+  ],
+  "defaultLocale": "en",
   "sslRequired": "external",
   "registrationAllowed": false,
   "loginWithEmailAllowed": false,
@@ -63,6 +69,9 @@
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "http://localhost:3000/*"
       },
+      "authenticationFlowBindingOverrides": {
+        "browser": "7c2e9b14-4d6a-4f0e-8b31-5a9d2c7e4f10"
+      },
       "fullScopeAllowed": false,
       "defaultClientScopes": [
         "basic",
@@ -87,6 +96,32 @@
           "config": {
             "access.token.claim": "true",
             "id.token.claim": "true"
+          }
+        },
+        {
+          "name": "phone_number",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "phone_number",
+            "claim.name": "phone_number",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "phone_number_verified",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "phone_number_verified",
+            "claim.name": "phone_number_verified",
+            "jsonType.label": "boolean",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
           }
         }
       ]
@@ -142,6 +177,24 @@
     }
   ],
   "authenticationFlows": [
+    {
+      "id": "7c2e9b14-4d6a-4f0e-8b31-5a9d2c7e4f10",
+      "alias": "customer phone",
+      "description": "Customers: an Ethiopian mobile number and a one-time SMS code (identity/keycloak-phone-otp). The account is created at the first verified sign-in.",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "phone-otp",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false,
+          "authenticatorFlow": false,
+          "authenticatorConfig": "amr sms"
+        }
+      ]
+    },
     {
       "id": "3f6c2a0e-5b1d-4c8e-9a47-2d7e1f0b6c51",
       "alias": "operator browser",
@@ -233,6 +286,13 @@
       "alias": "amr otp",
       "config": {
         "default.reference.value": "otp",
+        "default.reference.maxAge": "36000"
+      }
+    },
+    {
+      "alias": "amr sms",
+      "config": {
+        "default.reference.value": "sms",
         "default.reference.maxAge": "36000"
       }
     }

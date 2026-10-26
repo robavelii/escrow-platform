@@ -4,9 +4,9 @@ import { config } from "./config";
 let manager: UserManager | undefined;
 
 /**
- * Keycloak sign-in for customers: code flow with PKCE, client `escrow-web`. How the customer proves who they are
- * (today a password; phone OTP with roadmap 4.1 part 2) is Keycloak's business, not this app's. Created on first use:
- * the static build renders without a window.
+ * Keycloak sign-in for customers: code flow with PKCE, client `escrow-web`. How the customer proves who they are (their
+ * phone number and an SMS code, identity/keycloak-phone-otp) is Keycloak's business, not this app's; the app only passes
+ * its language (`ui_locales`). Created on first use: the static build renders without a window.
  */
 export function users(): UserManager {
   manager ??= new UserManager({

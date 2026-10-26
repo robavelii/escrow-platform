@@ -23,7 +23,8 @@ services:
       retries: 10
 
   # Identity (roadmap 4.1): imports infra/keycloak/escrow-realm.json on first start. The admin login comes from the
-  # git-ignored infra/.env (KC_BOOTSTRAP_ADMIN_USERNAME / KC_BOOTSTRAP_ADMIN_PASSWORD). Point the backend at it with
+  # git-ignored infra/.env (KC_BOOTSTRAP_ADMIN_USERNAME / KC_BOOTSTRAP_ADMIN_PASSWORD), and so does how sign-in codes
+  # are sent (PHONE_OTP_SMS_SENDER, AFROMESSAGE_*). Point the backend at it with
   # IDENTITY_ISSUER_URI=http://localhost:8180/realms/escrow.
   keycloak:
     image: quay.io/keycloak/keycloak:26.3.5
@@ -35,6 +36,8 @@ services:
       - "127.0.0.1:8180:8080"
     volumes:
       - ./keycloak/escrow-realm.json:/opt/keycloak/data/import/escrow-realm.json:ro
+      # Customer phone sign-in (identity/keycloak-phone-otp). Build it first: (cd backend && ./gradlew :keycloak-phone-otp:jar)
+      - ../identity/keycloak-phone-otp/build/libs/escrow-phone-otp.jar:/opt/keycloak/providers/escrow-phone-otp.jar:ro
 
 volumes:
   pgdata:

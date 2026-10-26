@@ -22,7 +22,7 @@ export function Providers({ children }: { children: ReactNode }) {
 
 /** Everything but the sign-in callback needs a signed-in customer. */
 function SignedIn({ children }: { children: ReactNode }) {
-  const { t, toggle } = useI18n();
+  const { t, toggle, language } = useI18n();
   const path = usePathname();
   const [user, setUser] = useState<User | null | undefined>(undefined);
   useEffect(() => {
@@ -41,7 +41,7 @@ function SignedIn({ children }: { children: ReactNode }) {
         <button className="link lang" onClick={toggle}>{t.language}</button>
         <h1>{t.appName}</h1>
         <p>{t.tagline}</p>
-        <button className="primary" onClick={() => users().signinRedirect({ state: window.location.pathname + window.location.search })}>
+        <button className="primary" onClick={() => users().signinRedirect({ state: window.location.pathname + window.location.search, ui_locales: language })}>
           {t.signIn}
         </button>
       </main>

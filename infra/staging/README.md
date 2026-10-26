@@ -50,6 +50,13 @@ ssh escrow-staging /opt/escrow/bin/receive-deploy status
 ssh escrow-staging docker logs -f escrow-backend-1
 ```
 
+Put a secret in `backend.env` without it reaching your shell history or the repo, e.g. the Verify.ET key (a GitHub
+secret cannot be read back, and deploys ship only the jar), then restart the backend to load it:
+
+```bash
+ssh -t escrow-staging 'read -rsp "VERIFY_ET_API_KEY: " k && echo && printf "VERIFY_ET_API_KEY=%s\n" "$k" >> /opt/escrow/backend.env && cd /opt/escrow && docker compose up -d backend'
+```
+
 Reset the database (both servers, the WAL archive and the backups; a new database would collide with the old WAL's
 file names):
 

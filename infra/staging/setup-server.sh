@@ -25,7 +25,7 @@ ssh "$host" 'set -e
     [ -f /opt/escrow/keycloak.env ] || install -m 600 /dev/null /opt/escrow/keycloak.env'
 
 scp -q "$here/compose.yml" "$here/Dockerfile" "$host:/opt/escrow/"
-scp -q "$here"/{receive-deploy,db-setup,db-failover,db-rebuild,pg-backup,keycloak-setup} "$host:/opt/escrow/bin/"
+scp -q "$here"/{receive-deploy,db-setup,db-failover,db-rebuild,pg-backup,keycloak-setup,keycloak-operator} "$host:/opt/escrow/bin/"
 scp -q "$here"/postgres/* "$host:/opt/escrow/postgres/"
 # Keycloak: the realm, and the customer phone sign-in provider built from this checkout.
 (cd "$here/../../backend" && ./gradlew --quiet :keycloak-phone-otp:jar)

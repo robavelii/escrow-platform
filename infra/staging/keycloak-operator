@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Create a staging operator (docs/IDENTITY.md): the operator role, a temporary password printed once, and at first
+# sign-in a new password and a TOTP device. Installed as /opt/escrow/bin/keycloak-operator.
+#
+#   keycloak-operator <username> [email]
+set -euo pipefail
+
+username=${1:?usage: keycloak-operator <username> [email]}
+email=${2:-}
+[[ $username =~ ^[a-z][a-z0-9._-]{2,30}$ ]] || { echo "keycloak-operator: invalid username" >&2; exit 2; }
+cd "${ESCROW_ROOT:-/opt/escrow}"
+password=$(openssl rand -base64 18 | tr -d '/+=' | cut -c1-20)
+
+docker compose exec -T -e U="$username" -e E="$email" -e P="$password" keycloak bash -s <<'IN'
+set -euo pipefail
+kc=/opt/keycloak/bin/kcadm.sh
+$kc config credentials --server http://127.0.0.1:8080/auth --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" \
+    --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null
+if [ -n "$($kc get users -r escrow -q username="$U" -q exact=true --fields id --format csv --noquotes)" ]; then
+    echo "keycloak-operator: $U exists; nothing changed" >&2
+    exit 1
+fi
+args=(-s "username=$U" -s enabled=true -s 'requiredActions=["UPDATE_PASSWORD","CONFIGURE_TOTP"]')
+[ -n "$E" ] && args+=(-s "email=$E" -s emailVerified=true)
+$kc create users -r escrow "${args[@]}" >/dev/null
+$kc set-password -r escrow --username "$U" --new-password "$P" --temporary
+$kc add-roles -r escrow --uusername "$U" --rolename operator
+IN
+echo "operator $username created. Temporary password (shown once): $password"
+echo "Sign in at https://escrow-console-staging.rfh.et: Cloudflare Access first, then this password, a new one, and a TOTP app."

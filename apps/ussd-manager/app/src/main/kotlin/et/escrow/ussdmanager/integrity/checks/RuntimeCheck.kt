@@ -29,3 +29,19 @@ class RuntimeCheck(
         }
     }
 }
+
+/**
+ * Whether adbd is up, read from system properties. `Settings.Global.ADB_ENABLED` reads 0 for third-party apps on recent
+ * Android, so it cannot be the only signal.
+ */
+fun adbRunning(props: PropertySource): Boolean {
+    val adbd = props.get("init.svc.adbd")?.trim()
+    if (adbd == "running" || adbd == "restarting") return true
+    return listOf("sys.usb.state", "sys.usb.config", "persist.sys.usb.config").any { key ->
+        props
+            .get(key)
+            .orEmpty()
+            .split(',')
+            .any { it.trim() == "adb" }
+    }
+}

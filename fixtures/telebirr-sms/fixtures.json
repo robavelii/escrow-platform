@@ -1125,5 +1125,17 @@
     "received_at": "2026-08-27T12:18:27+03:00",
     "body": "ውድ ደንበኛችን\n\nየቴሌብር አካውንትዎን ከዲጂታል መታወቂያ (ፋይዳ) ቁጥርዎ ጋር ባሉበት ሆነው በቀላሉ በቴሌብር ሱፐርአፕ ያስተሳስሩ፡፡\nበቴሌብር ሱፐርአፕ ግርጌ ‘መለያ’ (Account) በሚለው አማራጭ ውስጥ ‘ደረጃ ለማሳደግ/ለማስተሳሰር (Fayda NID)’ የሚለውን በመመረጥ ባለ16 አሀዝ የፋይዳ ተለዋጭ ቁጥርዎን (FAN) በማስገባት በቀላሉ ማስተሳሰር ይችላሉ፡፡ \n\nፋይዳ ቁጥርዎን ከቴሌብር አካውንትዎ ጋር ለማስተሳሰር https://bit.ly/NID_Fayda ይጫኑ!\n\nኢትዮ ቴሌኮም",
     "expected": {}
+  },
+  {
+    "id": "balance_query_05",
+    "category": "balance_query",
+    "kind": "balance",
+    "sender": "127",
+    "received_at": "2026-10-26T16:51:12+03:00",
+    "body": "Dear \nYour telebirr Customer E-Money Account Balance is : ETB 1,234.56\nCustomer Incentive Account Balance is : ETB 12.00\nThank you for using telebirr\nEthio telecom",
+    "expected": {
+      "balance": "1234.56",
+      "other_balance": "12.00"
+    }
   }
 ]

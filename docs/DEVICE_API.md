@@ -196,7 +196,11 @@ The command JSON:
 - **What the backend answers:** `202` with `{"status": "ACCEPTED" | "DUPLICATE" | "CONFLICT" | "IGNORED"}`. `IGNORED` means the body isn't a Telebirr transaction SMS.
 - **Balance readings:** the wallet balance in a newly stored SMS is a reading for reconciliation, but only when the time in its body is within minutes of its arrival.
 - **Deposits (3.5):** a credit SMS funds an escrow only when this device's `*127#` balance checks (`source: USSD`) just before and just after it reached the backend show the balance rose by at least the sum of every credit SMS the device reported in between. The balance in an SMS never counts for this: it is as spoofable as the SMS. So the app:
-  - **posts the credit SMS first, then runs a `*127#` balance check and posts it**, so the check lands after the SMS;
+  - **posts the credit SMS first, then runs a `*127#` balance check and posts it**, so the check lands after the SMS.
+    Telebirr shows no balance on screen: Query Balance closes with "Your request is being processed" and the balance
+    comes in an SMS from 127. The app takes the balance SMS that answers its own query (received after the query
+    started, within two minutes) and posts that as `source: USSD`. An SMS can be spoofed, but one that must answer a
+    query the phone just made is much harder to fake; wallet reconciliation and Verify.ET stay the checks behind it;
   - runs a balance check at least every 15 minutes while idle, so there is always a recent "before" (the backend looks back 30 minutes at most);
   - expects a credit with no balance check after it within 15 minutes to be left to an operator (`UNCORROBORATED`).
 

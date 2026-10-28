@@ -137,19 +137,27 @@ class SmsIngest(
     ): IngestResult {
         val parsed = TelebirrSmsParser.parse(sender, body) ?: return IngestResult.Ignored
         val key = parsed.transactionId ?: ("sha256:" + sha256(body))
-        if (outbox.contains(key)) return IngestResult.Duplicate
         val written = parsed.occurredAt?.toInstant()
         // The SMS arrives 0-3 minutes after the time in its body; anything far outside that is not to be trusted.
         val suspect =
             written != null &&
                 (written.isAfter(receivedAt.plus(Duration.ofMinutes(5))) || written.isBefore(receivedAt.minus(plausibleDelay)))
         val event = SmsEvent(key, sender.trim(), receivedAt, body, parsed, suspect, source)
-        if (!outbox.add(event)) return IngestResult.Duplicate
-        for (listener in listeners) runCatching { listener(event) }
+        if (outbox.contains(key) || !outbox.add(event)) {
+            // A balance answer carries no transaction id, so the same balance twice reads as one message. It is still
+            // a new reading: listeners (a balance check waiting for its answer) hear it, and it is not uploaded again.
+            if (parsed.kind == SmsKind.BALANCE) notify(event)
+            return IngestResult.Duplicate
+        }
+        notify(event)
         return IngestResult.Stored(event)
     }
 
     private val listeners = CopyOnWriteArrayList<(SmsEvent) -> Unit>()
+
+    private fun notify(event: SmsEvent) {
+        for (listener in listeners) runCatching { listener(event) }
+    }
 
     /** Calls [listener] with every SMS stored from now on (e.g. a payout waiting for its debit SMS) until closed. */
     fun subscribe(listener: (SmsEvent) -> Unit): AutoCloseable {

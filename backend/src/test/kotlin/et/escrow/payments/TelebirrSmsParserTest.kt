@@ -29,9 +29,9 @@ class TelebirrSmsParserTest {
 
     @Test
     fun `the fixture set is the one the app is tested against`() {
-        assertEquals(80, fixtures.size)
+        assertEquals(81, fixtures.size)
         assertEquals(
-            mapOf("credit" to 28, "debit" to 31, "balance" to 9, "ignore" to 12),
+            mapOf("credit" to 28, "debit" to 31, "balance" to 10, "ignore" to 12),
             fixtures
                 .groupingBy {
                     it["kind"].asString()

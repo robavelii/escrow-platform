@@ -24,6 +24,18 @@ class RuntimeAndSigningCheckTest {
         assertEquals(CheckResult.Fail("app is debuggable"), adbTest(clean.copy(adbEnabled = true, appDebuggable = true)))
     }
 
+    @Test
+    fun `adb counts as on when adbd runs or a USB function lists it`() {
+        fun props(vararg kv: Pair<String, String>) = PropertySource { mapOf(*kv)[it] }
+        assertEquals(false, adbRunning(props()))
+        assertEquals(false, adbRunning(props("init.svc.adbd" to "stopped", "persist.sys.usb.config" to "mtp")))
+        assertEquals(true, adbRunning(props("init.svc.adbd" to "running")))
+        assertEquals(true, adbRunning(props("init.svc.adbd" to "restarting")))
+        assertEquals(true, adbRunning(props("persist.sys.usb.config" to "adb")))
+        assertEquals(true, adbRunning(props("sys.usb.state" to "mtp,adb")))
+        assertEquals(false, adbRunning(props("sys.usb.config" to "adbx")))
+    }
+
     private val cert = "certificate-bytes".toByteArray()
     private val certSha256 = MessageDigest.getInstance("SHA-256").digest(cert).joinToString("") { "%02x".format(it) }
 

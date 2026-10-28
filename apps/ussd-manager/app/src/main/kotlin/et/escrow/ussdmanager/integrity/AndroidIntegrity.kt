@@ -18,6 +18,7 @@ import et.escrow.ussdmanager.integrity.checks.RootCheck
 import et.escrow.ussdmanager.integrity.checks.RuntimeCheck
 import et.escrow.ussdmanager.integrity.checks.RuntimeState
 import et.escrow.ussdmanager.integrity.checks.SigningCertificateCheck
+import et.escrow.ussdmanager.integrity.checks.adbRunning
 import java.io.File
 import java.security.KeyPairGenerator
 import java.security.KeyStore
@@ -42,7 +43,9 @@ object AndroidIntegrity {
         RuntimeState(
             debuggerAttached = Debug.isDebuggerConnected() || Debug.waitingForDebugger(),
             appDebuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0,
-            adbEnabled = Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) != 0,
+            adbEnabled =
+                Settings.Global.getInt(context.contentResolver, Settings.Global.ADB_ENABLED, 0) != 0 ||
+                    adbRunning(GetpropSource),
         )
 
     private fun signingCertificates(context: Context): List<ByteArray> {

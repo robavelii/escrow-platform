@@ -86,10 +86,14 @@ class MainActivity : ComponentActivity() {
                         readiness = payoutReadiness()
                         gateway = gatewayView()
                     }
-                    // The gateway's status changes on its own; the gate itself is re-run every 15 minutes.
+                    // The gateway's status and the payout readiness change on their own (Android binds the
+                    // accessibility service some time after the process starts); the gate is re-run every 15 minutes.
                     repeat((REVERIFY_INTERVAL / STATUS_INTERVAL).toInt()) {
                         delay(STATUS_INTERVAL)
-                        if (decision == GateDecision.Allowed) gateway = gatewayView(gateway?.message)
+                        if (decision == GateDecision.Allowed) {
+                            readiness = payoutReadiness()
+                            gateway = gatewayView(gateway?.message)
+                        }
                     }
                 }
             }

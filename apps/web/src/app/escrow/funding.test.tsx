@@ -41,6 +41,10 @@ describe("paying a deposit", () => {
           return Promise.resolve(
             ok({ deposit: money("500000"), wallet: { number: "0900000002", name: "Escrow Wallet" }, device: { amount: money("499963"), from: "0911223344" } }),
           );
+        case "/v1/escrows/{escrowId}/deposit-claims":
+          return Promise.resolve(
+            ok({ items: [{ id: "c0", status: "REJECTED", decision: "amount_mismatch", submittedAt: "2026-10-20T09:00:00Z" }] }),
+          );
         default:
           return Promise.resolve(ok({ items: [] }));
       }
@@ -80,5 +84,10 @@ describe("paying a deposit", () => {
     fireEvent.click(screen.getByRole("button", { name: "Paying from another Telebirr number?" }));
     fireEvent.change(screen.getByPlaceholderText("Paste the SMS or the number"), { target: { value: "sent 5000 to 0911223344" } });
     expect(screen.getByRole("button", { name: "I paid" })).toBeDisabled();
+  });
+
+  it("says in plain words why a reported payment was not accepted", async () => {
+    render(<EscrowPage />);
+    expect(await screen.findByText(/The amount does not match what this deal needs/)).toBeInTheDocument();
   });
 });

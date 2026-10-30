@@ -287,6 +287,8 @@ paths:
                     inspectionHours: 48
                     acceptedByYou: true
                     acceptedByCounterparty: true
+                    counterparty: {name: Hana M., phone: 09•• ••0999}
+                    paymentDeadline: '2026-10-16T09:00:00Z'
                     actions: [FUND, CANCEL]
         '401':
           $ref: '#/components/responses/Unauthenticated'
@@ -740,12 +742,36 @@ components:
           type: boolean
         acceptedByCounterparty:
           type: boolean
+        counterparty:
+          $ref: '#/components/schemas/Counterparty'
+        paymentDeadline:
+          type: string
+          format: date-time
+          description: While the escrow waits for the deposit, when it expires if none arrived.
+        inspectionEndsAt:
+          type: string
+          format: date-time
+          description: >-
+            After delivery, when the money is released to the seller unless the buyer confirms earlier or reports a
+            problem first.
         actions:
           type: array
           description: What the caller can do now.
           items:
             type: string
             enum: [ACCEPT, CANCEL, FUND, MARK_DELIVERED, CONFIRM_RECEIPT, OPEN_DISPUTE]
+    Counterparty:
+      type: object
+      description: The other side of the deal, as much as they share.
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: The name they chose, if any.
+        phone:
+          type: string
+          description: The number they signed in with, all but the first two and last four digits hidden.
+          example: 09•• ••0999
     EscrowList:
       type: object
       required: [items]
@@ -911,6 +937,7 @@ components:
             inspectionHours: 48
             acceptedByYou: false
             acceptedByCounterparty: true
+            counterparty: {phone: 09•• ••0999}
             actions: [ACCEPT, CANCEL]
     BadRequest:
       description: The body is not what this operation takes (`malformed`), or a header is missing or invalid.

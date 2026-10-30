@@ -12,7 +12,8 @@ export function useLoad<T>(load: () => Promise<T>, deps: DependencyList) {
     setState((s) => ({ ...s, loading: true }));
     run().then(
       (data) => setState({ data, loading: false }),
-      (error: unknown) => setState({ error, loading: false }),
+      // A failed refresh keeps what was shown; only a first load with nothing to show is an error page.
+      (error: unknown) => setState((s) => ({ data: s.data, error, loading: false })),
     );
   }, [run]);
   useEffect(reload, [reload]);

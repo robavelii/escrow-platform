@@ -143,6 +143,27 @@ class CoreApiTest
         }
 
         @Test
+        fun `each side sees the other's name and masked number, and when the deposit is due`() {
+            val sellerNumber = "+2519" + (1..8).map { Random.nextInt(10) }.joinToString("")
+            val seller = Customer(phoneNumber = sellerNumber)
+            val buyer = Customer(phoneNumber = "+2519" + (1..8).map { Random.nextInt(10) }.joinToString(""))
+            seller.put("/v1/me/profile", mapOf("displayName" to "Hana M."))
+            val id = awaitingDeposit(seller, buyer)
+
+            val seen = body(buyer.get("/v1/escrows/$id"))
+            assertEquals("Hana M.", seen["counterparty"]["name"].asString())
+            assertEquals("09•• ••" + sellerNumber.takeLast(4), seen["counterparty"]["phone"].asString())
+            val due = Instant.parse(seen["paymentDeadline"].asString())
+            assertTrue(
+                due.isAfter(Instant.now().plus(23, ChronoUnit.HOURS)) && due.isBefore(Instant.now().plus(25, ChronoUnit.HOURS)),
+                due.toString(),
+            )
+            assertNull(seen["inspectionEndsAt"], "not delivered yet")
+            assertNull(body(seller.get("/v1/escrows/$id"))["counterparty"]["name"], "the buyer chose no name")
+            assertEquals(seen["counterparty"], body(buyer.get("/v1/escrows"))["items"].first { it["id"].asString() == id }["counterparty"])
+        }
+
+        @Test
         fun `a customer sees the number they signed in with, and chooses the name others see`() {
             val e164 = "+2519" + (1..8).map { Random.nextInt(10) }.joinToString("")
             val customer = Customer(phoneNumber = e164)

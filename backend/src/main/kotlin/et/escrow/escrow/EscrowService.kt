@@ -521,6 +521,24 @@ class EscrowService(
     @Transactional(propagation = Propagation.MANDATORY)
     fun lockForDecision(escrowId: UUID): EscrowView = lock(escrowId)
 
+    /** When each of these escrows' timers that have not fired yet will fire: the deposit deadline, the end of inspection. */
+    @Transactional(readOnly = true)
+    fun deadlines(escrowIds: Collection<UUID>): Map<UUID, Map<TimerKind, Instant>> {
+        if (escrowIds.isEmpty()) return emptyMap()
+        return jdbc
+            .sql("SELECT escrow_id, kind, fire_at FROM escrow_timers WHERE escrow_id IN (:ids) AND fired_at IS NULL")
+            .param("ids", escrowIds.toSet())
+            .query { rs, _ ->
+                Triple(
+                    rs.getObject("escrow_id", UUID::class.java),
+                    TimerKind.valueOf(rs.getString("kind")),
+                    rs.getTimestamp("fire_at").toInstant(),
+                )
+            }.list()
+            .groupBy({ it.first }, { it.second to it.third })
+            .mapValues { it.value.toMap() }
+    }
+
     /** When the escrow started waiting for its deposit: receipts older than this cannot be for it. Null if it never did. */
     @Transactional(readOnly = true)
     fun awaitingDepositSince(escrowId: UUID): Instant? =

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useMe } from "@/app/providers";
 import { FINAL, stage } from "@/app/escrow/progress";
 import { ActionButton, Failed, useLoad } from "@/components/ui";
@@ -7,6 +8,7 @@ import { useI18n } from "@/i18n/I18n";
 import { api, type Escrow, idempotent, type Schemas, unwrap } from "@/lib/api";
 import { todo } from "@/lib/deals";
 import { birr } from "@/lib/money";
+import { useInstall } from "@/lib/install";
 import { localPhone } from "@/lib/people";
 import { when } from "@/lib/when";
 
@@ -30,6 +32,7 @@ export default function Home() {
         </p>
       )}
       <h1>{t.home.title}</h1>
+      <InstallBanner />
 
       {escrows.error ? (
         <Failed error={escrows.error} retry={escrows.reload} />
@@ -66,6 +69,37 @@ export default function Home() {
         </>
       )}
     </main>
+  );
+}
+
+/** Offers to install the app, once, until installed or put off (remembered on this phone). */
+function InstallBanner() {
+  const { t } = useI18n();
+  const install = useInstall();
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem("install-dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
+  if (hidden || (install.kind !== "prompt" && install.kind !== "ios")) return null;
+  const dismiss = () => {
+    setHidden(true);
+    try {
+      localStorage.setItem("install-dismissed", "1");
+    } catch {
+      // Private mode: it shows again next time, which is fine.
+    }
+  };
+  return (
+    <section className="banner info install" aria-label={t.install.label}>
+      <span>{install.kind === "ios" ? `${t.install.banner} ${t.install.ios}` : t.install.banner}</span>
+      <span className="row">
+        {install.kind === "prompt" && <button className="primary small-button" onClick={install.install}>{t.install.button}</button>}
+        <button className="link" onClick={dismiss}>{t.install.dismiss}</button>
+      </span>
+    </section>
   );
 }
 

@@ -4,12 +4,14 @@ import { type FormEvent, useState } from "react";
 import { useMe } from "@/app/providers";
 import { problemMessage, useI18n } from "@/i18n/I18n";
 import { api, idempotent, unwrap } from "@/lib/api";
+import { useInstall } from "@/lib/install";
 import { initials, localPhone } from "@/lib/people";
 
 /** Who is signed in, the name others see, the language, and signing out (docs/REDESIGN.md, C1). */
 export default function Profile() {
   const { t, language, toggle } = useI18n();
   const { me, setMe, signOut } = useMe();
+  const install = useInstall();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
@@ -70,6 +72,15 @@ export default function Profile() {
             <button aria-pressed={language === "en"} onClick={() => language !== "en" && toggle()}>English</button>
             <button aria-pressed={language === "am"} onClick={() => language !== "am" && toggle()}>አማርኛ</button>
           </span>
+        </div>
+        <div>
+          <span className="stacked">
+            <span>{t.install.label}</span>
+            <small className="muted">
+              {install.kind === "installed" ? t.install.installed : install.kind === "ios" ? t.install.ios : install.kind === "unavailable" ? t.install.browserMenu : t.install.notInstalled}
+            </small>
+          </span>
+          {install.kind === "prompt" && <button onClick={install.install}>{t.install.button}</button>}
         </div>
       </section>
 

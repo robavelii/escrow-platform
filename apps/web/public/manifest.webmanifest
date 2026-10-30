@@ -1,16 +1,25 @@
 {
+  "id": "/",
   "name": "Escrow",
   "short_name": "Escrow",
   "description": "Buy and sell safely: the money waits until the item arrives.",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f6f7f9",
+  "orientation": "portrait",
+  "background_color": "#f4f6f5",
   "theme_color": "#0b6e4f",
+  "categories": ["finance", "shopping"],
   "icons": [
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "New offer", "url": "/offers/new/", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Join with a code", "url": "/join/", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
   ]
 }

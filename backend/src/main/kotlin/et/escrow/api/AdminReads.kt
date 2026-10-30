@@ -19,6 +19,7 @@ class AdminReads(
     data class UnknownPayout(
         val intentId: UUID,
         val escrowId: UUID,
+        val escrowReference: String?,
         val kind: String,
         val amount: Money,
         val provider: String,
@@ -58,11 +59,19 @@ class AdminReads(
 
     fun unknownPayouts(): List<UnknownPayout> =
         jdbc
-            .sql("SELECT * FROM payment_intents WHERE status = 'UNKNOWN' AND kind <> 'RETURN' ORDER BY updated_at LIMIT $LIMIT")
-            .query { rs, _ ->
+            .sql(
+                """
+                SELECT p.*, e.reference AS escrow_reference
+                FROM payment_intents p LEFT JOIN escrows e ON e.id = p.escrow_id
+                WHERE p.status = 'UNKNOWN' AND p.kind <> 'RETURN'
+                ORDER BY p.updated_at
+                LIMIT $LIMIT
+                """.trimIndent(),
+            ).query { rs, _ ->
                 UnknownPayout(
                     rs.getObject("id", UUID::class.java),
                     rs.getObject("escrow_id", UUID::class.java),
+                    rs.getString("escrow_reference"),
                     rs.getString("kind"),
                     Money.ofCentimes(rs.getLong("amount")),
                     rs.getString("provider"),
@@ -77,6 +86,41 @@ class AdminReads(
         jdbc
             .sql("SELECT id FROM escrows WHERE state = :state ORDER BY updated_at LIMIT $LIMIT")
             .param("state", state)
+            .query(UUID::class.java)
+            .list()
+            .filterNotNull()
+
+    /** The escrows [search] matches, in any of [states] (all when empty), newest first. */
+    fun searchEscrows(
+        search: EscrowSearch,
+        states: Collection<String>,
+        limit: Int,
+    ): List<UUID> =
+        jdbc
+            .sql(
+                """
+                SELECT e.id FROM escrows e JOIN agreements a ON a.id = e.agreement_id
+                WHERE (:anyState OR e.state IN (:states))
+                  AND (:everything
+                       OR e.id = :id
+                       OR e.reference = :reference
+                       OR a.payout_destination = :destination OR a.refund_destination = :destination
+                       OR e.id IN (SELECT r.escrow_id FROM telebirr_receipts r
+                                   WHERE r.transaction_id = :transaction AND r.escrow_id IS NOT NULL)
+                       OR a.description ILIKE :words)
+                ORDER BY e.id DESC
+                LIMIT :limit
+                """.trimIndent(),
+            ).param("anyState", states.isEmpty())
+            // A reading that does not apply gets a value nothing has, so every parameter keeps its type.
+            .param("states", states.ifEmpty { listOf("") })
+            .param("everything", search.everything)
+            .param("id", search.id ?: UUID(0, 0))
+            .param("reference", search.reference ?: "")
+            .param("destination", search.destination ?: "")
+            .param("transaction", search.transactionId ?: "")
+            .param("words", search.words ?: "")
+            .param("limit", limit)
             .query(UUID::class.java)
             .list()
             .filterNotNull()

@@ -43,6 +43,7 @@ import et.escrow.audit.AuditTrail
 import et.escrow.devices.EnrolmentCodes
 import et.escrow.devices.TooManyEnrolmentCodesException
 import et.escrow.escrow.EscrowService
+import et.escrow.escrow.EscrowState
 import et.escrow.escrow.EscrowView
 import et.escrow.identity.CurrentUsers
 import et.escrow.ops.Alerts
@@ -98,14 +99,15 @@ class AdminEndpoints(
             PayoutList(
                 reads.unknownPayouts().map {
                     PayoutListItemsInner(
-                        it.intentId,
-                        it.escrowId,
-                        PayoutListItemsInner.Kind.valueOf(it.kind),
-                        money(it.amount),
-                        it.provider,
-                        it.status,
-                        it.providerReference,
-                        it.submittedAt,
+                        intentId = it.intentId,
+                        escrowId = it.escrowId,
+                        escrowReference = it.escrowReference,
+                        kind = PayoutListItemsInner.Kind.valueOf(it.kind),
+                        amount = money(it.amount),
+                        provider = it.provider,
+                        status = it.status,
+                        providerReference = it.providerReference,
+                        submittedAt = it.submittedAt,
                     )
                 },
             ),
@@ -150,6 +152,18 @@ class AdminEndpoints(
         )
 
     // Escrows, ledger and audit (read-only) ------------------------------------------------------------------------------
+
+    override fun searchEscrows(
+        q: String?,
+        state: List<String>?,
+        limit: Int,
+    ): ResponseEntity<EscrowSummaryList> {
+        val states = state.orEmpty().toSet()
+        val unknown = states - EscrowState.entries.map { it.name }.toSet()
+        if (unknown.isNotEmpty()) throw ApiProblem(HttpStatus.BAD_REQUEST, "malformed", "No such escrow state: ${unknown.joinToString()}.")
+        val found = reads.searchEscrows(EscrowSearch.of(q), states, limit.coerceIn(1, SEARCH_MAX))
+        return ResponseEntity.ok(EscrowSummaryList(found.map { summary(escrows.find(it)) }))
+    }
 
     override fun getEscrowDetail(escrowId: UUID): ResponseEntity<EscrowDetail> {
         val escrow = escrows.find(escrowId)
@@ -393,13 +407,16 @@ class AdminEndpoints(
 
     private fun summary(escrow: EscrowView) =
         EscrowSummary(
-            escrow.id,
-            escrow.state.name,
-            escrow.buyerId,
-            escrow.sellerId,
-            money(escrow.amount),
-            money(escrow.settlement.deposit),
-            escrow.description,
+            escrowId = escrow.id,
+            reference = escrow.reference,
+            state = escrow.state.name,
+            buyerId = escrow.buyerId,
+            sellerId = escrow.sellerId,
+            amount = money(escrow.amount),
+            deposit = money(escrow.settlement.deposit),
+            description = escrow.description,
+            payoutDestination = escrow.payoutDestination,
+            refundDestination = escrow.refundDestination,
         )
 
     private fun controls() =
@@ -493,5 +510,6 @@ class AdminEndpoints(
     private companion object {
         val REFERENCE = Regex("^[A-Z0-9]{6,40}$")
         const val RETURNS_SHOWN = 200
+        const val SEARCH_MAX = 100
     }
 }

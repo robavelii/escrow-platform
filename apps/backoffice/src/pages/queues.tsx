@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Form, Input, Space, Table, Tag, Typography } from "antd";
-import { Link } from "react-router";
 import { type Schemas, api, birr, unwrap } from "../api/client";
 import { ActionButton, ReasonField, useRequestApproval } from "../components/actions";
+import { EscrowLink, escrowIdOf } from "../components/escrows";
 
 const REFERENCE = /^[A-Z0-9]{6,40}$/;
 const TELEBIRR_NUMBER = /^(09\d{8}|2519\d{8})$/;
@@ -29,7 +29,7 @@ export function UnknownPayouts() {
         dataSource={data?.items}
         pagination={false}
         columns={[
-          { title: "Escrow", dataIndex: "escrowId", render: (id: string) => <Link to={`/escrows/${id}`}>{id.slice(0, 8)}</Link> },
+          { title: "Escrow", render: (_, row) => <EscrowLink id={row.escrowId} reference={row.escrowReference} /> },
           { title: "Kind", dataIndex: "kind", render: (kind: string) => <Tag>{kind}</Tag> },
           { title: "Amount", dataIndex: "amount", render: birr },
           { title: "Provider", dataIndex: "provider" },
@@ -98,7 +98,7 @@ function EscrowQueue({ queue, title, hint }: { queue: "deposit-review" | "disput
         dataSource={data?.items}
         pagination={false}
         columns={[
-          { title: "Escrow", dataIndex: "escrowId", render: (id: string) => <Link to={`/escrows/${id}`}>{id.slice(0, 8)}</Link> },
+          { title: "Escrow", render: (_, row) => <EscrowLink id={row.escrowId} reference={row.reference} /> },
           { title: "Description", dataIndex: "description", ellipsis: true },
           { title: "Amount", dataIndex: "amount", render: birr },
           { title: "Deposit", dataIndex: "deposit", render: birr },
@@ -142,13 +142,13 @@ export function UnallocatedReceipts() {
           label="Record a receipt"
           title="Record money the wallet received"
           description="Only with evidence: the wallet's Telebirr history, or a Verify.ET lookup showing the transfer to our wallet. Wallet reconciliation flags a receipt recorded for money that is not there."
-          onSubmit={({ transactionId, amount, evidence, escrowId, reason }) =>
+          onSubmit={async ({ transactionId, amount, evidence, escrowId, reason }) =>
             record.mutateAsync({
               payload: {
                 transactionId: transactionId.trim(),
                 amount: amount.trim(),
                 evidence,
-                ...(escrowId?.trim() ? { escrowId: escrowId.trim() } : {}),
+                ...(escrowId?.trim() ? { escrowId: await escrowIdOf(escrowId) } : {}),
               },
               reason,
             })
@@ -163,7 +163,7 @@ export function UnallocatedReceipts() {
           <Form.Item name="evidence" label="Evidence" rules={[{ required: true, whitespace: true }]}>
             <Input.TextArea rows={2} />
           </Form.Item>
-          <Form.Item name="escrowId" label="Fund escrow (optional)" extra="An escrow in deposit review whose deposit this money is.">
+          <Form.Item name="escrowId" label="Fund escrow (optional)" extra="Its reference (ESC-…) or full ID: an escrow waiting for, or in review of, this deposit.">
             <Input />
           </Form.Item>
           <ReasonField />
@@ -188,11 +188,11 @@ export function UnallocatedReceipts() {
                   label="Allocate"
                   title={`Allocate ${row.transactionId}`}
                   description="It must be the escrow's deposit, or the unique device amount that escrow was given."
-                  onSubmit={({ escrowId, reason }) =>
-                    allocate.mutateAsync({ payload: { transactionId: row.transactionId, escrowId: escrowId.trim() }, reason })
+                  onSubmit={async ({ escrowId, reason }) =>
+                    allocate.mutateAsync({ payload: { transactionId: row.transactionId, escrowId: await escrowIdOf(escrowId) }, reason })
                   }
                 >
-                  <Form.Item name="escrowId" label="Escrow ID" rules={[{ required: true, whitespace: true }]}>
+                  <Form.Item name="escrowId" label="Escrow" extra="Its reference (ESC-…, shown to both customers on the deal) or full ID." rules={[{ required: true, whitespace: true }]}>
                     <Input />
                   </Form.Item>
                   <ReasonField />

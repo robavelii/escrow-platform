@@ -90,7 +90,7 @@ class EscrowService(
         jdbc
             .sql(
                 """
-                SELECT e.id, e.agreement_id, e.state, e.version, a.buyer_id, a.seller_id, a.amount, a.fee_bps, a.fee_payer,
+                SELECT e.id, e.reference, e.agreement_id, e.state, e.version, a.buyer_id, a.seller_id, a.amount, a.fee_bps, a.fee_payer,
                        a.payout_destination, a.refund_destination, a.buyer_accepted_at, a.seller_accepted_at,
                        a.delivery_deadline, a.inspection_hours, a.description
                 FROM escrows e JOIN agreements a ON a.id = e.agreement_id
@@ -110,7 +110,7 @@ class EscrowService(
         jdbc
             .sql(
                 """
-                SELECT e.id, e.agreement_id, e.state, e.version, a.buyer_id, a.seller_id, a.amount, a.fee_bps, a.fee_payer,
+                SELECT e.id, e.reference, e.agreement_id, e.state, e.version, a.buyer_id, a.seller_id, a.amount, a.fee_bps, a.fee_payer,
                        a.payout_destination, a.refund_destination, a.buyer_accepted_at, a.seller_accepted_at,
                        a.delivery_deadline, a.inspection_hours, a.description
                 FROM escrows e JOIN agreements a ON a.id = e.agreement_id
@@ -582,6 +582,7 @@ class EscrowService(
         val amount = Money.ofCentimes(getLong("amount"))
         return EscrowView(
             id = getObject("id", UUID::class.java),
+            reference = getString("reference"),
             agreementId = getObject("agreement_id", UUID::class.java),
             state = EscrowState.valueOf(getString("state")),
             version = getLong("version"),

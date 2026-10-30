@@ -31,8 +31,11 @@ export function EscrowPage() {
     <Space direction="vertical" style={{ width: "100%" }} size="large">
       <Space align="center" wrap>
         <Typography.Title level={4} style={{ margin: 0 }}>
-          Escrow {escrowId.slice(0, 8)}
+          {summary?.reference ?? "Escrow"}
         </Typography.Title>
+        <Typography.Text type="secondary" copyable>
+          {escrowId}
+        </Typography.Text>
         {summary && <Tag color="blue">{summary.state}</Tag>}
         {summary?.state === "DISPUTED" && (
           <ActionButton<{ outcome: "RELEASE" | "REFUND"; reason: string }>

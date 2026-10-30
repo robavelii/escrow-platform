@@ -254,6 +254,7 @@ class EscrowEndpoints(
         val counterparty = if (buyer) escrow.sellerId else escrow.buyerId
         return Escrow(
             id = escrow.id,
+            reference = escrow.reference,
             state = Escrow.State.valueOf(escrow.state.name),
             role = if (buyer) Role.BUYER else Role.SELLER,
             amount = money(escrow.amount),

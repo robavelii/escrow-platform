@@ -64,13 +64,13 @@ describe("approvals", () => {
 
   it("says what each action will do", () => {
     expect(describeApproval({ action: "RESOLVE_DISPUTE", payload: { escrowId: "0199e5c4-6666", outcome: "REFUND" } })).toBe(
-      "Refund disputed escrow 0199e5c4",
+      "Refund disputed escrow 0199e5c4-6666",
     );
     expect(describeApproval({ action: "SET_LIMIT", payload: { name: "ESCROW_AMOUNT_MAX", value: 10000000 } })).toBe(
       "Set ESCROW_AMOUNT_MAX to 100,000 ETB",
     );
     expect(describeApproval({ action: "ALLOCATE_RECEIPT", payload: { escrowId: "0199e5c4-6666", transactionId: "DE12ABC345" } })).toBe(
-      "Fund escrow 0199e5c4 from receipt DE12ABC345",
+      "Fund escrow 0199e5c4-6666 from receipt DE12ABC345",
     );
     expect(
       describeApproval({ action: "RETURN_RECEIPT", payload: { transactionId: "DE12ABC345", destination: "0911223344", evidence: "x" } }),
@@ -78,7 +78,7 @@ describe("approvals", () => {
     const record = { transactionId: "DE12ABC345", amount: "1000.00", evidence: "wallet history" };
     expect(describeApproval({ action: "RECORD_RECEIPT", payload: record })).toBe("Record 1000.00 ETB received (DE12ABC345)");
     expect(describeApproval({ action: "RECORD_RECEIPT", payload: { ...record, escrowId: "0199e5c4-6666" } })).toBe(
-      "Record 1000.00 ETB received (DE12ABC345), funding escrow 0199e5c4",
+      "Record 1000.00 ETB received (DE12ABC345), funding escrow 0199e5c4-6666",
     );
   });
 });

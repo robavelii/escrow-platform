@@ -157,6 +157,8 @@ data class EscrowHistoryEntry(
 
 data class EscrowView(
     val id: UUID,
+    /** `ESC-XXXX-XXXX`: what people quote and search by (V25). */
+    val reference: String,
     val agreementId: UUID,
     val state: EscrowState,
     val version: Long,

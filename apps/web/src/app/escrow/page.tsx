@@ -2,7 +2,7 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-import { ActionButton, Failed, useLoad } from "@/components/ui";
+import { ActionButton, CopyText, Failed, useLoad } from "@/components/ui";
 import { useI18n } from "@/i18n/I18n";
 import { api, ApiProblem, type Escrow, idempotent, type Schemas, unwrap } from "@/lib/api";
 import { birr } from "@/lib/money";
@@ -41,6 +41,10 @@ function EscrowView() {
     <main className="page">
       <a href="/">{t.back}</a>
       <h1>{e.description}</h1>
+      <p className="reference">
+        <CopyText text={e.reference} label={t.reference} />
+        <small className="muted">{t.referenceHint}</small>
+      </p>
       <p className={`state state-${e.state}`} data-testid="state">{t.state[e.state]}</p>
 
       <dl className="card terms">

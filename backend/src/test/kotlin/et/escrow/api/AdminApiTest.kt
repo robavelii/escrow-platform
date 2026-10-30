@@ -22,6 +22,7 @@ import org.springframework.context.annotation.Primary
 import tools.jackson.databind.JsonNode
 import tools.jackson.databind.json.JsonMapper
 import java.net.URI
+import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
@@ -280,6 +281,54 @@ class AdminApiTest
 
             assertEquals(404, get("/admin/v1/escrows/${UUID.randomUUID()}").statusCode())
             assertEquals(403, get("/admin/v1/escrows/${escrow.id}", TestTokens.customer()).statusCode())
+        }
+
+        @Test
+        fun `escrows are found by reference, id, Telebirr number or description`() {
+            val number = "09" + (10_000_000..99_999_999).random()
+            val word = "Searchable" + UUID.randomUUID().toString().take(8)
+            val escrow =
+                escrows.create(
+                    NewAgreement(
+                        buyerId = "user:${UUID.randomUUID()}",
+                        sellerId = "user:${UUID.randomUUID()}",
+                        amount = Money.parse("50.00"),
+                        feeBasisPoints = 100,
+                        feePayer = FeePayer.SELLER,
+                        description = "$word lamp",
+                        deliveryDeadline = Instant.now().plus(3, ChronoUnit.DAYS),
+                        inspectionHours = 48,
+                        termsVersion = "test",
+                        payoutDestination = "telebirr:$number",
+                        refundDestination = null,
+                    ),
+                    "system:test",
+                )
+
+            fun found(query: String): List<String> =
+                (body(get("/admin/v1/escrows?q=" + URLEncoder.encode(query, Charsets.UTF_8)))["items"] as Iterable<JsonNode>)
+                    .map { it["escrowId"].asString() }
+
+            val typed =
+                escrow.reference
+                    .lowercase()
+                    .replace("-", "")
+                    .removePrefix("esc")
+            assertEquals(listOf(escrow.id.toString()), found(typed), "a reference typed any way")
+            assertEquals(listOf(escrow.id.toString()), found(escrow.id.toString()))
+            assertEquals(listOf(escrow.id.toString()), found("+251 " + number.drop(1)), "a number in its international form")
+            assertEquals(listOf(escrow.id.toString()), found(word.lowercase()))
+            assertEquals(emptyList<String>(), found("100%_"), "wildcards are literal")
+
+            val summary = body(get("/admin/v1/escrows?q=${escrow.reference}&state=DRAFT"))["items"].single()
+            assertEquals(escrow.reference, summary["reference"].asString())
+            assertEquals("telebirr:$number", summary["payoutDestination"].asString())
+            assertTrue(body(get("/admin/v1/escrows?q=${escrow.reference}&state=FUNDED&state=DISPUTED"))["items"].isEmpty)
+            assertEquals(escrow.reference, body(get("/admin/v1/escrows/${escrow.id}"))["summary"]["reference"].asString())
+
+            val unknown = get("/admin/v1/escrows?state=SOLD")
+            assertEquals(400, unknown.statusCode())
+            assertEquals(403, get("/admin/v1/escrows", TestTokens.customer()).statusCode())
         }
 
         @Test

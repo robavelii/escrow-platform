@@ -1,4 +1,4 @@
-import { AlertOutlined, AuditOutlined, ControlOutlined, InboxOutlined, MobileOutlined, SearchOutlined } from "@ant-design/icons";
+import { AlertOutlined, AuditOutlined, ControlOutlined, FileSearchOutlined, InboxOutlined, MobileOutlined, SearchOutlined } from "@ant-design/icons";
 import { ErrorComponent, ThemedLayout, useNotificationProvider } from "@refinedev/antd";
 import { Authenticated, Refine } from "@refinedev/core";
 import routerProvider, { CatchAllNavigate, DocumentTitleHandler } from "@refinedev/react-router";
@@ -10,6 +10,7 @@ import { Callback, Login } from "./pages/auth";
 import { Alerts, Controls } from "./pages/controls";
 import { Devices } from "./pages/devices";
 import { EscrowPage } from "./pages/escrow";
+import { Escrows } from "./pages/escrows";
 import { DepositReview, Disputes, Returns, UnallocatedReceipts, UnknownPayouts } from "./pages/queues";
 import { VerifyEt } from "./pages/verify";
 
@@ -20,7 +21,7 @@ const resources = [
   { name: "disputes", list: "/queues/disputes", meta: { label: "Disputes", icon: <InboxOutlined /> } },
   { name: "unallocated-receipts", list: "/queues/unallocated-receipts", meta: { label: "Unallocated receipts", icon: <InboxOutlined /> } },
   { name: "returns", list: "/queues/returns", meta: { label: "Returns", icon: <InboxOutlined /> } },
-  { name: "escrows", show: "/escrows/:escrowId", meta: { hide: true } },
+  { name: "escrows", list: "/escrows", show: "/escrows/:escrowId", meta: { label: "Escrows", icon: <FileSearchOutlined /> } },
   { name: "approvals", list: "/approvals", meta: { label: "Approvals", icon: <AuditOutlined /> } },
   { name: "controls", list: "/controls", meta: { label: "Controls", icon: <ControlOutlined /> } },
   { name: "alerts", list: "/alerts", meta: { label: "Alerts", icon: <AlertOutlined /> } },
@@ -56,6 +57,7 @@ export function App() {
                 <Route path="/queues/disputes" element={<Disputes />} />
                 <Route path="/queues/unallocated-receipts" element={<UnallocatedReceipts />} />
                 <Route path="/queues/returns" element={<Returns />} />
+                <Route path="/escrows" element={<Escrows />} />
                 <Route path="/escrows/:escrowId" element={<EscrowPage />} />
                 <Route path="/approvals" element={<Approvals />} />
                 <Route path="/controls" element={<Controls />} />

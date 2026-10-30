@@ -52,6 +52,8 @@ export const en = {
   them: "Other person",
   platform: "Escrow",
   history: "What happened",
+  reference: "Deal reference",
+  referenceHint: "Quote it if you contact support.",
   actions: {
     ACCEPT: "Accept the terms",
     CANCEL: "Cancel",
@@ -172,6 +174,8 @@ export const am: Messages = {
   them: "ሌላኛው ሰው",
   platform: "ኢስክሮው",
   history: "የተፈጸሙ ነገሮች",
+  reference: "የስምምነቱ መለያ",
+  referenceHint: "ድጋፍ ሲጠይቁ ይህን ይጥቀሱ።",
   actions: {
     ACCEPT: "ውሉን ተቀበል",
     CANCEL: "ሰርዝ",

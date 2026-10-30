@@ -15,19 +15,19 @@ export function describe(approval: Pick<Approval, "action" | "payload">): string
     case "SET_LIMIT":
       return `Set ${s("name")} to ${(Number(p.value) / 100).toLocaleString("en-US")} ETB`;
     case "RESOLVE_DISPUTE":
-      return `${s("outcome") === "RELEASE" ? "Release" : "Refund"} disputed escrow ${s("escrowId").slice(0, 8)}`;
+      return `${s("outcome") === "RELEASE" ? "Release" : "Refund"} disputed escrow ${s("escrowId")}`;
     case "PAYOUT_EXECUTED":
       return `UNKNOWN payout ${s("intentId").slice(0, 8)} was paid (${s("providerReference")})`;
     case "PAYOUT_NOT_EXECUTED":
       return `UNKNOWN payout ${s("intentId").slice(0, 8)} was not paid`;
     case "ALLOCATE_RECEIPT":
-      return `Fund escrow ${s("escrowId").slice(0, 8)} from receipt ${s("transactionId")}`;
+      return `Fund escrow ${s("escrowId")} from receipt ${s("transactionId")}`;
     case "RETURN_RECEIPT":
       return `Return receipt ${s("transactionId")} to ${s("destination").slice(0, 2)}******${s("destination").slice(-2)}`;
     case "RECORD_RECEIPT":
       return (
         `Record ${s("amount")} ETB received (${s("transactionId")})` +
-        (p.escrowId ? `, funding escrow ${s("escrowId").slice(0, 8)}` : "")
+        (p.escrowId ? `, funding escrow ${s("escrowId")}` : "")
       );
     default:
       return `${approval.action} ${JSON.stringify(p)}`;

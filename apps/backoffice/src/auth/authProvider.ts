@@ -26,7 +26,7 @@ export const authProvider: AuthProvider = {
   getIdentity: async (): Promise<OperatorIdentity> => {
     const me = await unwrap(api.GET("/admin/v1/me"));
     const user = await users.getUser();
-    const name = (user?.profile.preferred_username as string | undefined) ?? me.userId;
+    const name = me.username ?? (user?.profile.preferred_username as string | undefined) ?? me.userId;
     return { id: me.userId, actor: actorOf(me.userId), name, mfa: me.mfa };
   },
   onError: async (error) => {

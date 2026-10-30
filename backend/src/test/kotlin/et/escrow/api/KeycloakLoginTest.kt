@@ -290,6 +290,7 @@ class KeycloakLoginTest
             assertEquals(true, customer.claims["phone_number_verified"]?.asBoolean())
             val me = api("/v1/me", customer.accessToken)
             assertEquals(200, me.statusCode(), me.body())
+            assertEquals(e164, json.readTree(me.body())["phoneNumber"].asString(), "the app can show who is signed in")
 
             // Asking for another code at once is refused, and sends nothing (the test realm waits 5 s between codes to a
             // number, a real one 60 s).
@@ -351,6 +352,7 @@ class KeycloakLoginTest
             val admin = api("/admin/v1/me", operator.accessToken)
             assertEquals(200, admin.statusCode(), admin.body())
             assertEquals(true, json.readTree(admin.body())["mfa"].asBoolean())
+            assertEquals("operator-$tag", json.readTree(admin.body())["username"].asString())
             assertEquals(403, api("/v1/me", operator.accessToken).statusCode(), "an operator token is not a customer token")
         }
 

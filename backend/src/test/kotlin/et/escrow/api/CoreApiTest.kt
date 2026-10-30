@@ -24,6 +24,7 @@ import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** core-api v1 end to end (roadmap 4.3): two customers, an offer, and an escrow from acceptance to release. */
@@ -59,8 +60,10 @@ class CoreApiTest
         private val json = JsonMapper()
 
         /** A customer: a token, and their id once they have called the API. */
-        private inner class Customer {
-            val token = TestTokens.customer()
+        private inner class Customer(
+            phoneNumber: String? = null,
+        ) {
+            val token = TestTokens.customer(phoneNumber = phoneNumber)
             val phone = "09" + (1..8).map { Random.nextInt(10) }.joinToString("")
             val id: String by lazy { body(get("/v1/me"))["userId"].asString() }
 
@@ -71,6 +74,11 @@ class CoreApiTest
                 body: Any? = null,
                 key: String? = UUID.randomUUID().toString(),
             ) = send("POST", path, body, key)
+
+            fun put(
+                path: String,
+                body: Any,
+            ) = send("PUT", path, body, UUID.randomUUID().toString())
 
             private fun send(
                 method: String,
@@ -132,6 +140,26 @@ class CoreApiTest
             val id = escrow["id"].asString()
             assertEquals(200, buyer.post("/v1/escrows/$id/accept").statusCode())
             return id
+        }
+
+        @Test
+        fun `a customer sees the number they signed in with, and chooses the name others see`() {
+            val e164 = "+2519" + (1..8).map { Random.nextInt(10) }.joinToString("")
+            val customer = Customer(phoneNumber = e164)
+            val me = body(customer.get("/v1/me"))
+            assertEquals(e164, me["phoneNumber"].asString())
+            assertNull(me["displayName"])
+
+            val named = customer.put("/v1/me/profile", mapOf("displayName" to "  Hana   M. "))
+            assertEquals(200, named.statusCode(), named.body())
+            assertEquals("Hana M.", body(named)["displayName"].asString(), "trimmed, inner spaces collapsed")
+            assertEquals("Hana M.", body(customer.get("/v1/me"))["displayName"].asString())
+            assertEquals("ሐና መ.", body(customer.put("/v1/me/profile", mapOf("displayName" to "ሐና መ.")))["displayName"].asString())
+
+            val refused = customer.put("/v1/me/profile", mapOf("displayName" to "<b>Hana</b>"))
+            assertEquals(422, refused.statusCode())
+            assertEquals("invalid-name", problem(refused))
+            assertNull(body(customer.put("/v1/me/profile", emptyMap<String, Any>()))["displayName"], "no name: removed")
         }
 
         @Test

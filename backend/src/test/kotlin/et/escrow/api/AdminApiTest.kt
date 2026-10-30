@@ -127,6 +127,13 @@ class AdminApiTest
         }
 
         @Test
+        fun `the console learns who is signed in`() {
+            val me = body(get("/admin/v1/me", TestTokens.operator(username = "robel-test")))
+            assertEquals("robel-test", me["username"].asString())
+            assertEquals(true, me["mfa"].asBoolean())
+        }
+
+        @Test
         fun `the kill switch is one operator, lifting it is two`() {
             val paused = post("/admin/v1/controls/flags/payouts_paused/make-safe", mapOf("reason" to "wallet does not reconcile"))
             assertEquals(200, paused.statusCode(), paused.body())

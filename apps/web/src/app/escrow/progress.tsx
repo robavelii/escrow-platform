@@ -14,7 +14,7 @@ const REFUNDING: State[] = ["REFUND_PENDING", "REFUND_IN_FLIGHT", "REFUND_UNKNOW
 export const FINAL: State[] = ["RELEASED", "REFUNDED", "CANCELLED", "EXPIRED"];
 
 /** How far the deal is: steps done, the one in progress, and what the last step is called. */
-function stage(state: State): { done: number; last: "released" | "disputed" | "refunded" } | null {
+export function stage(state: State): { done: number; last: "released" | "disputed" | "refunded" } | null {
   if (state === "CANCELLED" || state === "EXPIRED") return null;
   if (state === "DISPUTED") return { done: 2, last: "disputed" };
   if (REFUNDING.includes(state)) return { done: 2, last: "refunded" };

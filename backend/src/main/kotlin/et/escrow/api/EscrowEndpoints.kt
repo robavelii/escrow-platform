@@ -4,6 +4,7 @@ import et.escrow.api.contract.core.EscrowsApi
 import et.escrow.api.contract.core.FundingApi
 import et.escrow.api.contract.core.OffersApi
 import et.escrow.api.contract.core.model.ClaimRequest
+import et.escrow.api.contract.core.model.Counterparty
 import et.escrow.api.contract.core.model.CreatedOffer
 import et.escrow.api.contract.core.model.DepositClaim
 import et.escrow.api.contract.core.model.DepositClaimList
@@ -27,8 +28,10 @@ import et.escrow.escrow.EscrowView
 import et.escrow.escrow.NewOffer
 import et.escrow.escrow.Offers
 import et.escrow.escrow.Party
+import et.escrow.escrow.TimerKind
 import et.escrow.identity.CurrentUser
 import et.escrow.identity.CurrentUsers
+import et.escrow.identity.Profiles
 import et.escrow.payments.ClaimStatus
 import et.escrow.payments.DepositClaims
 import et.escrow.payments.DeviceDepositUnavailableException
@@ -37,6 +40,7 @@ import et.escrow.payments.TelebirrNumbers
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.RestController
+import java.time.Instant
 import java.util.UUID
 import et.escrow.api.contract.core.model.Money as ApiMoney
 import et.escrow.escrow.FeePayer as DomainFeePayer
@@ -55,6 +59,7 @@ class EscrowEndpoints(
     private val offers: Offers,
     private val claims: DepositClaims,
     private val deviceDeposits: DeviceDeposits,
+    private val profiles: Profiles,
 ) : OffersApi,
     EscrowsApi,
     FundingApi {
@@ -102,7 +107,7 @@ class EscrowEndpoints(
 
     override fun listEscrows(): ResponseEntity<EscrowList> {
         val user = users.current()
-        return ResponseEntity.ok(EscrowList(escrows.forParty(user.actor).map { view(it, user) }))
+        return ResponseEntity.ok(EscrowList(views(escrows.forParty(user.actor), user)))
     }
 
     override fun getEscrow(escrowId: UUID): ResponseEntity<Escrow> {
@@ -246,6 +251,29 @@ class EscrowEndpoints(
     private fun view(
         escrow: EscrowView,
         user: CurrentUser,
+    ): Escrow = views(listOf(escrow), user).single()
+
+    /** The escrows as [user] sees them, with each one's pending deadlines and the other party's profile. */
+    private fun views(
+        list: List<EscrowView>,
+        user: CurrentUser,
+    ): List<Escrow> {
+        val deadlines = escrows.deadlines(list.map { it.id })
+        val others = list.associate { it.id to userIdOf(if (it.buyerId == user.actor) it.sellerId else it.buyerId) }
+        val profiles = this.profiles.ofUsers(others.values.filterNotNull())
+        return list.map { escrow ->
+            val profile = others[escrow.id]?.let(profiles::get)
+            view(escrow, user, deadlines[escrow.id].orEmpty(), profile)
+        }
+    }
+
+    private fun userIdOf(actor: String) = actor.removePrefix("user:").let { runCatching { UUID.fromString(it) }.getOrNull() }
+
+    private fun view(
+        escrow: EscrowView,
+        user: CurrentUser,
+        deadlines: Map<TimerKind, Instant>,
+        counterpartyProfile: Profiles.Profile?,
     ): Escrow {
         val role = roleOf(escrow, user)
         val buyer = role == Party.BUYER
@@ -268,7 +296,14 @@ class EscrowEndpoints(
             acceptedByYou = if (buyer) acceptedByBuyer else acceptedBySeller,
             acceptedByCounterparty = if (buyer) acceptedBySeller else acceptedByBuyer,
             actions = actions(escrow.state, buyer, if (buyer) acceptedByBuyer else acceptedBySeller),
-            counterpartyId = counterparty.removePrefix("user:").let { runCatching { UUID.fromString(it) }.getOrNull() },
+            counterpartyId = userIdOf(counterparty),
+            counterparty =
+                Counterparty(
+                    name = counterpartyProfile?.displayName,
+                    phone = Profiles.masked(counterpartyProfile?.phoneNumber),
+                ),
+            paymentDeadline = deadlines[TimerKind.DEPOSIT_DEADLINE].takeIf { escrow.state == EscrowState.AWAITING_DEPOSIT },
+            inspectionEndsAt = deadlines[TimerKind.INSPECTION_DEADLINE].takeIf { escrow.state == EscrowState.DELIVERED },
         )
     }
 

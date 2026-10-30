@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { App } from "antd";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -50,16 +50,18 @@ describe("approvals", () => {
 
   it("never offers an operator the decision on their own request", async () => {
     renderPage();
+    const theirs = (await screen.findByText("request theirs")).closest("tr")!;
+    expect(within(theirs).getByRole("button", { name: "Approve" })).toBeEnabled();
+    expect(within(theirs).getByRole("button", { name: "Reject" })).toBeEnabled();
+    expect(within(theirs).queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.queryByText("request mine")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: "Requested by you (1)" }));
     const mine = (await screen.findByText("request mine")).closest("tr")!;
     expect(within(mine).getByRole("button", { name: "Approve" })).toBeDisabled();
     expect(within(mine).getByRole("button", { name: "Reject" })).toBeDisabled();
     expect(within(mine).getByRole("button", { name: "Cancel" })).toBeEnabled();
     expect(within(mine).getByText("you")).toBeInTheDocument();
-
-    const theirs = screen.getByText("request theirs").closest("tr")!;
-    expect(within(theirs).getByRole("button", { name: "Approve" })).toBeEnabled();
-    expect(within(theirs).getByRole("button", { name: "Reject" })).toBeEnabled();
-    expect(within(theirs).queryByRole("button", { name: "Cancel" })).toBeNull();
   });
 
   it("says what each action will do", () => {
@@ -68,6 +70,12 @@ describe("approvals", () => {
     );
     expect(describeApproval({ action: "SET_LIMIT", payload: { name: "ESCROW_AMOUNT_MAX", value: 10000000 } })).toBe(
       "Set ESCROW_AMOUNT_MAX to 100,000 ETB",
+    );
+    expect(
+      describeApproval({ action: "ALLOCATE_RECEIPT", payload: { escrowId: "0199e5c4-6666", transactionId: "DE12ABC345" }, escrowReference: "ESC-7K3Q-X9MZ" }),
+    ).toBe("Fund escrow ESC-7K3Q-X9MZ from receipt DE12ABC345");
+    expect(describeApproval({ action: "ASSIGN_PAYOUT_DEVICE", payload: { wallet: "main", deviceId: "d1" }, deviceLabel: "Payment phone" })).toBe(
+      "Make Payment phone pay out from wallet main",
     );
     expect(describeApproval({ action: "ALLOCATE_RECEIPT", payload: { escrowId: "0199e5c4-6666", transactionId: "DE12ABC345" } })).toBe(
       "Fund escrow 0199e5c4-6666 from receipt DE12ABC345",

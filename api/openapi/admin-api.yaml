@@ -530,6 +530,41 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /admin/v1/overview:
+    get:
+      operationId: getOverview
+      tags: [controls]
+      summary: What the Today page shows
+      description: >-
+        Whether payouts can run and through which providers, each wallet's last balance and reconciliation, today's
+        payouts against the daily limit, how many items wait in each queue, the approvals waiting for this operator, and
+        the open alerts.
+      responses:
+        '200':
+          description: The overview, as of now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Overview'
+              example:
+                payoutsPaused: false
+                providers:
+                  - {name: 'telebirr:main', available: true, simulated: false}
+                wallets:
+                  - wallet: main
+                    number: '0911000999'
+                    balance: {minor: '193753', currency: ETB}
+                    observedAt: '2026-10-30T12:22:01Z'
+                    reconciliation: {status: SURPLUS, difference: {minor: '193257', currency: ETB}, at: '2026-10-30T12:24:50Z'}
+                paidOutToday: {minor: '396', currency: ETB}
+                dailyPayoutLimit: {minor: '5000', currency: ETB}
+                queues: {payoutsUnknown: 0, depositReview: 1, disputes: 0, unallocatedReceipts: 2, returns: 0}
+                approvalsWaitingForYou: 1
+                openAlerts: 1
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /admin/v1/controls:
     get:
       operationId: getControls
@@ -968,6 +1003,13 @@ components:
               kind: {type: string}
               amount: {$ref: '#/components/schemas/Money'}
               status: {type: string}
+              provider: {type: string, description: "Who made it; `simulated` moved no money."}
+              providerReference: {type: string}
+              destination: {type: string}
+              submittedAt: {type: string, format: date-time}
+              completedAt: {type: string, format: date-time}
+        buyerName: {type: string, description: "The buyer as people know them: their chosen name and masked number."}
+        sellerName: {type: string}
         history:
           type: array
           items:
@@ -994,6 +1036,9 @@ components:
         seq: {type: integer, format: int64}
         action: {type: string}
         actor: {type: string}
+        actorName:
+          type: string
+          description: "Who that is: an operator's username, a customer's name and masked number, `system` or `payment phone`."
         at: {type: string, format: date-time}
         before: {type: string, description: 'The state before, as recorded (JSON).'}
         after: {type: string, description: 'The state after, as recorded (JSON).'}
@@ -1026,11 +1071,60 @@ components:
           additionalProperties: true
         reason: {type: string}
         requestedBy: {type: string}
+        requestedByName: {type: string, description: "The requester as people know them: an operator's username."}
+        decidedByName: {type: string}
+        escrowReference: {type: string, description: "The reference of the escrow the payload names, if it names one."}
+        deviceLabel: {type: string, description: "The label of the device the payload names, if it names one."}
         requestedAt: {type: string, format: date-time}
         status: {type: string, enum: [PENDING, APPROVED, REJECTED, CANCELLED]}
         decidedBy: {type: string}
         decidedAt: {type: string, format: date-time}
         decisionNote: {type: string}
+    Overview:
+      type: object
+      required: [payoutsPaused, providers, wallets, paidOutToday, dailyPayoutLimit, queues, approvalsWaitingForYou, openAlerts]
+      properties:
+        payoutsPaused: {type: boolean}
+        providers:
+          type: array
+          description: The payout providers this server runs. Payouts wait while none is available.
+          items:
+            type: object
+            required: [name, available, simulated]
+            properties:
+              name: {type: string}
+              available: {type: boolean, description: "It can take a payout now (for a payment phone: assigned, attested, online, idle)."}
+              simulated: {type: boolean, description: "It reports payouts it never makes."}
+        wallets:
+          type: array
+          items:
+            type: object
+            required: [wallet]
+            properties:
+              wallet: {type: string}
+              number: {type: string, description: "The wallet's Telebirr number, `09…`."}
+              balance: {$ref: '#/components/schemas/Money'}
+              observedAt: {type: string, format: date-time}
+              reconciliation:
+                type: object
+                required: [status, at]
+                properties:
+                  status: {type: string, enum: [MATCHED, SHORTFALL, SURPLUS, STALE]}
+                  difference: {$ref: '#/components/schemas/Money'}
+                  at: {type: string, format: date-time}
+        paidOutToday: {$ref: '#/components/schemas/Money'}
+        dailyPayoutLimit: {$ref: '#/components/schemas/Money'}
+        queues:
+          type: object
+          required: [payoutsUnknown, depositReview, disputes, unallocatedReceipts, returns]
+          properties:
+            payoutsUnknown: {type: integer, format: int32}
+            depositReview: {type: integer, format: int32}
+            disputes: {type: integer, format: int32}
+            unallocatedReceipts: {type: integer, format: int32}
+            returns: {type: integer, format: int32}
+        approvalsWaitingForYou: {type: integer, format: int32}
+        openAlerts: {type: integer, format: int32}
     ApprovalList:
       type: object
       required: [items]

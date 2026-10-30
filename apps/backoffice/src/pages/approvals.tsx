@@ -1,14 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { Button, Form, Input, Popconfirm, Space, Table, Tooltip, Typography } from "antd";
+import { Button, Form, Input, Popconfirm, Space, Table, Tabs, Tooltip, Typography } from "antd";
 import { type Schemas, api, idempotent, unwrap } from "../api/client";
 import { ActionButton, useAction, useOperator } from "../components/actions";
 
 type Approval = Schemas["Approval"];
 
-/** What an approval will do, in one line. */
-export function describe(approval: Pick<Approval, "action" | "payload">): string {
+/** What an approval will do, in one line, naming escrows by reference and phones by label where the API knows them. */
+export function describe(approval: Pick<Approval, "action" | "payload" | "escrowReference" | "deviceLabel">): string {
   const p = approval.payload as Record<string, unknown>;
-  const s = (key: string) => String(p[key] ?? "");
+  const s = (key: string) => (key === "escrowId" && approval.escrowReference) || String(p[key] ?? "");
   switch (approval.action) {
     case "SET_FLAG":
       return `Set ${s("key")} to ${s("enabled")}`;
@@ -24,6 +24,8 @@ export function describe(approval: Pick<Approval, "action" | "payload">): string
       return `Fund escrow ${s("escrowId")} from receipt ${s("transactionId")}`;
     case "RETURN_RECEIPT":
       return `Return receipt ${s("transactionId")} to ${s("destination").slice(0, 2)}******${s("destination").slice(-2)}`;
+    case "ASSIGN_PAYOUT_DEVICE":
+      return `Make ${approval.deviceLabel ?? `device ${s("deviceId")}`} pay out from wallet ${s("wallet")}`;
     case "RECORD_RECEIPT":
       return (
         `Record ${s("amount")} ETB received (${s("transactionId")})` +
@@ -58,19 +60,21 @@ export function Approvals() {
     (id: string) => unwrap(api.POST("/admin/v1/approvals/{approvalId}/cancel", { params: { header: idempotent(), path: { approvalId: id } } })),
     "Cancelled.",
   );
-  return (
-    <Space direction="vertical" style={{ width: "100%" }}>
-      <Typography.Title level={4}>Approvals</Typography.Title>
+  const all = data?.items ?? [];
+  const forMe = all.filter((a) => a.requestedBy !== me?.actor);
+  const byMe = all.filter((a) => a.requestedBy === me?.actor);
+  const table = (items: Approval[]) => (
       <Table<Approval>
         rowKey="id"
         loading={isLoading || !me}
-        dataSource={data?.items}
+        dataSource={items}
         pagination={false}
+        scroll={{ x: true }}
         columns={[
           { title: "Requested", dataIndex: "requestedAt", render: (at: string) => new Date(at).toLocaleString() },
-          { title: "Action", render: (_, row) => <Typography.Text strong>{describe(row)}</Typography.Text> },
+          { title: "What it does", render: (_, row) => <Typography.Text strong>{describe(row)}</Typography.Text> },
           { title: "Reason", dataIndex: "reason" },
-          { title: "By", dataIndex: "requestedBy", render: (by: string) => (by === me?.actor ? "you" : by) },
+          { title: "By", render: (_, row) => (row.requestedBy === me?.actor ? "you" : (row.requestedByName ?? row.requestedBy)) },
           {
             title: "",
             render: (_, row) => {
@@ -117,6 +121,16 @@ export function Approvals() {
               );
             },
           },
+        ]}
+      />
+  );
+  return (
+    <Space direction="vertical" style={{ width: "100%" }}>
+      <Typography.Title level={4}>Approvals</Typography.Title>
+      <Tabs
+        items={[
+          { key: "for-me", label: `Waiting for you (${forMe.length})`, children: table(forMe) },
+          { key: "by-me", label: `Requested by you (${byMe.length})`, children: table(byMe) },
         ]}
       />
     </Space>

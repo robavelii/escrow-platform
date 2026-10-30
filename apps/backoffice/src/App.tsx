@@ -1,15 +1,16 @@
-import { AlertOutlined, AuditOutlined, ControlOutlined, FileSearchOutlined, InboxOutlined, MobileOutlined, SearchOutlined } from "@ant-design/icons";
+import { AlertOutlined, AuditOutlined, ControlOutlined, FileSearchOutlined, HomeOutlined, InboxOutlined, MobileOutlined, SearchOutlined } from "@ant-design/icons";
 import { ErrorComponent, ThemedLayout, useNotificationProvider } from "@refinedev/antd";
 import { Authenticated, Refine } from "@refinedev/core";
 import routerProvider, { CatchAllNavigate, DocumentTitleHandler } from "@refinedev/react-router";
 import { App as AntApp, ConfigProvider } from "antd";
-import { BrowserRouter, Navigate, Outlet, Route, Routes } from "react-router";
+import { BrowserRouter, Outlet, Route, Routes } from "react-router";
 import { authProvider } from "./auth/authProvider";
 import { ConsoleHeader } from "./components/header";
 import { Approvals } from "./pages/approvals";
 import { Callback, Login } from "./pages/auth";
 import { Alerts, Controls } from "./pages/controls";
 import { Devices } from "./pages/devices";
+import { Today } from "./pages/today";
 import { EscrowPage } from "./pages/escrow";
 import { Escrows } from "./pages/escrows";
 import { DepositReview, Disputes, Returns, UnallocatedReceipts, UnknownPayouts } from "./pages/queues";
@@ -20,6 +21,7 @@ import { VerifyEt } from "./pages/verify";
  * typed admin-api client, not a data provider.
  */
 const resources = [
+  { name: "today", list: "/", meta: { label: "Today", icon: <HomeOutlined /> } },
   { name: "queues", meta: { label: "Work queues", icon: <InboxOutlined /> } },
   { name: "payouts-unknown", list: "/queues/payouts-unknown", meta: { parent: "queues", label: "Payouts unknown" } },
   { name: "deposit-review", list: "/queues/deposit-review", meta: { parent: "queues", label: "Deposit review" } },
@@ -71,7 +73,7 @@ export function App() {
                   </Authenticated>
                 }
               >
-                <Route index element={<Navigate to="/queues/payouts-unknown" replace />} />
+                <Route index element={<Today />} />
                 <Route path="/queues/payouts-unknown" element={<UnknownPayouts />} />
                 <Route path="/queues/deposit-review" element={<DepositReview />} />
                 <Route path="/queues/disputes" element={<Disputes />} />

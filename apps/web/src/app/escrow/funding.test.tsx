@@ -21,6 +21,7 @@ describe("paying a deposit", () => {
           return Promise.resolve(
             ok({
               id: "e1",
+              reference: "ESC-7K3Q-X9MZ",
               state: "AWAITING_DEPOSIT",
               role: "BUYER",
               amount: money("500000"),

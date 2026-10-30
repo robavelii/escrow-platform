@@ -233,6 +233,15 @@ class EscrowServiceTest
         }
 
         @Test
+        fun `every escrow gets its own short reference`() {
+            val references = List(20) { escrows.create(terms(), buyer).reference }
+            assertTrue(references.all { Regex("^ESC-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$").matches(it) }, references.toString())
+            assertEquals(references.size, references.toSet().size)
+            val escrow = escrows.find(escrows.create(terms(), buyer).id)
+            assertEquals(escrow.reference, escrows.forParty(buyer).first { it.id == escrow.id }.reference)
+        }
+
+        @Test
         fun `the database rejects state changes outside the state machine`() {
             val escrow = escrows.create(terms(), buyer)
             assertRejected("cannot move from DRAFT to RELEASED") {
@@ -242,6 +251,12 @@ class EscrowServiceTest
                 jdbc.sql("UPDATE escrows SET state = 'CANCELLED', version = version + 5 WHERE id = :id").param("id", escrow.id).update()
             }
             assertRejected("never deleted") { jdbc.sql("DELETE FROM escrows WHERE id = :id").param("id", escrow.id).update() }
+            assertRejected("identity is immutable") {
+                jdbc
+                    .sql("UPDATE escrows SET reference = 'ESC-0000-0000', state = 'CANCELLED', version = version + 1 WHERE id = :id")
+                    .param("id", escrow.id)
+                    .update()
+            }
             assertRejected("must start in DRAFT") {
                 jdbc
                     .sql("INSERT INTO escrows (id, agreement_id, state) VALUES (:id, :a, 'FUNDED')")

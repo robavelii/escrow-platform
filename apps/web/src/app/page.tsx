@@ -28,6 +28,7 @@ export default function Home() {
             <li key={e.id}>
               <a href={`/escrow/?id=${e.id}`} className="card link-card">
                 <strong>{e.description}</strong>
+                <small className="muted mono">{e.reference}</small>
                 <span>{birr(e.amount)} ETB · {e.role === "BUYER" ? t.buyer : t.seller}</span>
                 <span className={`state state-${e.state}`}>{t.state[e.state]}</span>
               </a>

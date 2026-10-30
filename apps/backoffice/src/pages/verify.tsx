@@ -86,7 +86,7 @@ export function VerifyEt() {
                 <Descriptions.Item label="Wallet">{lookup.recorded.wallet}</Descriptions.Item>
                 <Descriptions.Item label="Allocation">
                   {lookup.recorded.escrowId ? (
-                    <Link to={`/escrows/${lookup.recorded.escrowId}`}>escrow {lookup.recorded.escrowId.slice(0, 8)}</Link>
+                    <Link to={`/escrows/${lookup.recorded.escrowId}`}>escrow {lookup.recorded.escrowId}</Link>
                   ) : (
                     lookup.recorded.allocation
                   )}

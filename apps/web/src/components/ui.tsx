@@ -48,6 +48,22 @@ export function ActionButton(props: { onClick: () => Promise<unknown>; children:
   );
 }
 
+/** [text] in a button that copies it; says so once copied. */
+export function CopyText({ text, label }: { text: string; label: string }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      className="copy"
+      aria-label={`${label}: ${text}. ${t.copy}`}
+      onClick={() => navigator.clipboard?.writeText(text).then(() => setCopied(true), () => undefined)}
+    >
+      <span className="mono">{text}</span>
+      <span className="muted">{copied ? t.copied : t.copy}</span>
+    </button>
+  );
+}
+
 export function Failed({ error, retry }: { error: unknown; retry: () => void }) {
   const { t } = useI18n();
   return (

@@ -84,6 +84,7 @@ paths:
                 items:
                   - intentId: 0199e5c4-9999-7a1b-8c2d-3e4f5a6b7c8d
                     escrowId: 0199e5c4-6666-7f70-8b9c-1d2e3f4a5b6c
+                    escrowReference: ESC-7K3Q-X9MZ
                     kind: RELEASE
                     amount: {minor: '495000', currency: ETB}
                     provider: telebirr:main
@@ -171,6 +172,69 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+  /admin/v1/escrows:
+    get:
+      operationId: searchEscrows
+      tags: [escrows]
+      summary: Find escrows
+      description: >-
+        Newest first. `q` matches an escrow's reference (typed any way: `esc-7k3q-x9mz`, `7K3QX9MZ`), its full id, a buyer
+        or seller Telebirr number (`09…`, `9…` or `2519…`), the Telebirr transaction number of a receipt allocated to it,
+        or a word of its description. Without `q`, the newest escrows.
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 100
+          example: ESC-7K3Q-X9MZ
+        - name: state
+          in: query
+          required: false
+          description: Only escrows in these states.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 16
+            items:
+              type: string
+              pattern: '^[A-Z_]{1,40}$'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 50
+      responses:
+        '200':
+          description: Newest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EscrowSummaryList'
+              example:
+                items:
+                  - escrowId: 0199e5c4-6666-7f70-8b9c-1d2e3f4a5b6c
+                    reference: ESC-7K3Q-X9MZ
+                    state: AWAITING_DEPOSIT
+                    buyerId: user:0199e5c4-7a3e-7c41-9d2a-5b8f1e6a2c10
+                    sellerId: user:0199e5c4-7b4f-7d52-8e3b-6c9f2a7b3d21
+                    amount: {minor: '500000', currency: ETB}
+                    deposit: {minor: '500000', currency: ETB}
+                    description: Used Samsung A54, 128 GB, boxed
+                    payoutDestination: telebirr:0911000000
+                    refundDestination: telebirr:0922000000
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /admin/v1/escrows/{escrowId}:
     get:
       operationId: getEscrowDetail
@@ -189,6 +253,7 @@ paths:
               example:
                 summary: &summaryExample
                   escrowId: 0199e5c4-6666-7f70-8b9c-1d2e3f4a5b6c
+                  reference: ESC-7K3Q-X9MZ
                   state: DISPUTED
                   buyerId: user:0199e5c4-7a3e-7c41-9d2a-5b8f1e6a2c10
                   sellerId: user:0199e5c4-7b4f-7d52-8e3b-6c9f2a7b3d21
@@ -236,6 +301,7 @@ paths:
                 $ref: '#/components/schemas/EscrowSummary'
               example:
                 escrowId: 0199e5c4-6666-7f70-8b9c-1d2e3f4a5b6c
+                reference: ESC-7K3Q-X9MZ
                 state: CANCELLED
                 buyerId: user:0199e5c4-7a3e-7c41-9d2a-5b8f1e6a2c10
                 sellerId: user:0199e5c4-7b4f-7d52-8e3b-6c9f2a7b3d21
@@ -807,6 +873,7 @@ components:
             properties:
               intentId: {type: string, format: uuid}
               escrowId: {type: string, format: uuid}
+              escrowReference: {type: string}
               kind: {type: string, enum: [RELEASE, REFUND]}
               amount: {$ref: '#/components/schemas/Money'}
               provider: {type: string}
@@ -834,9 +901,15 @@ components:
               submittedAt: {type: string, format: date-time}
     EscrowSummary:
       type: object
-      required: [escrowId, state, buyerId, sellerId, amount, deposit, description]
+      required: [escrowId, reference, state, buyerId, sellerId, amount, deposit, description]
       properties:
         escrowId: {type: string, format: uuid}
+        reference:
+          type: string
+          pattern: '^ESC-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$'
+          description: What customers quote and operators search by.
+        payoutDestination: {type: string, description: "Where the seller is paid, e.g. `telebirr:0911000000`."}
+        refundDestination: {type: string, description: "Where the buyer is refunded, once known."}
         state: {type: string}
         buyerId: {type: string}
         sellerId: {type: string}
@@ -1144,6 +1217,7 @@ components:
           example:
             items:
               - escrowId: 0199e5c4-6666-7f70-8b9c-1d2e3f4a5b6c
+                reference: ESC-7K3Q-X9MZ
                 state: DISPUTED
                 buyerId: user:0199e5c4-7a3e-7c41-9d2a-5b8f1e6a2c10
                 sellerId: user:0199e5c4-7b4f-7d52-8e3b-6c9f2a7b3d21

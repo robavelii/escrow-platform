@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button, Space, Table, Tag, Typography } from "antd";
+import { Alert, Button, Form, Input, Space, Table, Tag, Typography } from "antd";
 import { useState } from "react";
 import { type Schemas, api, idempotent, unwrap } from "../api/client";
-import { useAction } from "../components/actions";
+import { ActionButton, ReasonField, useAction, useRequestApproval } from "../components/actions";
 
 const when = (at?: string) => (at ? new Date(at).toLocaleString() : "never");
 
@@ -14,6 +14,7 @@ export function Devices() {
     async () => setIssued(await unwrap(api.POST("/admin/v1/devices/enrolment-codes", { params: { header: idempotent() } }))),
     "Enrolment code issued.",
   );
+  const assign = useRequestApproval("ASSIGN_PAYOUT_DEVICE");
   return (
     <Space direction="vertical" style={{ width: "100%" }}>
       <Typography.Title level={4}>Devices</Typography.Title>
@@ -54,6 +55,23 @@ export function Devices() {
           { title: "Last attested", dataIndex: "lastAttestedAt", render: when },
           { title: "Last poll", dataIndex: "lastPollAt", render: when },
           { title: "Enrolled", dataIndex: "enrolledAt", render: when },
+          {
+            title: "",
+            render: (_, d) => (
+              <ActionButton<{ wallet: string; reason: string }>
+                label="Assign to wallet"
+                title={`Make ${d.label} pay out from a wallet`}
+                description="Whoever holds this phone spends the wallet's money. A second operator must approve."
+                disabled={d.status !== "ACTIVE"}
+                onSubmit={({ wallet, reason }) => assign.mutateAsync({ payload: { wallet: wallet.trim(), deviceId: d.id }, reason })}
+              >
+                <Form.Item name="wallet" label="Wallet" extra="The wallet id configured on the server, e.g. main." rules={[{ required: true, whitespace: true }]}>
+                  <Input />
+                </Form.Item>
+                <ReasonField />
+              </ActionButton>
+            ),
+          },
         ]}
       />
     </Space>

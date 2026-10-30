@@ -94,8 +94,8 @@ Keep Refine and Ant Design; theme them with the tokens above.
 
 Every item is its own PR, with tests and Amharic strings.
 
-## Decisions needed
+## Decisions
 
-1. Reference format: `ESC-XXXX-XXXX`, or shorter?
-2. Show each party the other's name (if set) and masked number?
-3. Web Push for deal notifications instead of SMS?
+1. References look like `ESC-XXXX-XXXX`.
+2. Each party sees the other's name (if set) and masked number.
+3. Deal notifications go by Web Push, not SMS.

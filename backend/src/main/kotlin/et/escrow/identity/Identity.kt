@@ -55,10 +55,18 @@ class Users(
     private val jdbc: JdbcClient,
     private val ids: Ids,
     private val audit: AuditTrail,
+    private val profiles: Profiles,
 ) {
+    private data class Known(
+        val id: UUID,
+        val phoneNumber: String?,
+        val username: String?,
+    )
+
     /**
      * The user for this verified token, created on first sight. Every authenticated request comes through here, so the
-     * common case, a user we already know, is one indexed read; only a first sight writes.
+     * common case, a user we already know, is one indexed read; only a first sight, or a token whose phone number or
+     * (operator) username changed, writes.
      */
     @Transactional
     fun current(
@@ -67,19 +75,29 @@ class Users(
     ): CurrentUser {
         val issuer = jwt.issuer?.toString() ?: throw IllegalArgumentException("the token has no issuer")
         val subject = jwt.subject ?: throw IllegalArgumentException("the token has no subject")
-        val userId = find(issuer, subject) ?: register(issuer, subject)
-        return CurrentUser(userId, tokens.roles(jwt), tokens.hasMfa(jwt))
+        val known = find(issuer, subject)
+        val userId = known?.id ?: register(issuer, subject)
+        val roles = tokens.roles(jwt)
+        val phone = jwt.getClaimAsString("phone_number")
+        val username = jwt.getClaimAsString("preferred_username")?.takeIf { Role.OPERATOR in roles }
+        if (known == null || known.phoneNumber != phone || known.username != username) profiles.recordFromToken(userId, phone, username)
+        return CurrentUser(userId, roles, tokens.hasMfa(jwt))
     }
 
     private fun find(
         issuer: String,
         subject: String,
-    ): UUID? =
+    ): Known? =
         jdbc
-            .sql("SELECT id FROM users WHERE issuer = :issuer AND subject = :subject")
-            .param("issuer", issuer)
+            .sql(
+                """
+                SELECT u.id, p.phone_number, p.username
+                FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id
+                WHERE u.issuer = :issuer AND u.subject = :subject
+                """.trimIndent(),
+            ).param("issuer", issuer)
             .param("subject", subject)
-            .query(UUID::class.java)
+            .query { rs, _ -> Known(rs.getObject("id", UUID::class.java), rs.getString("phone_number"), rs.getString("username")) }
             .optional()
             .orElse(null)
 
@@ -96,7 +114,7 @@ class Users(
                 .param("issuer", issuer)
                 .param("subject", subject)
                 .update() == 1
-        if (!created) return find(issuer, subject)!!
+        if (!created) return find(issuer, subject)!!.id
         audit.record(ENTITY, id.toString(), "user:$id", "REGISTERED")
         return id
     }

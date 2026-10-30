@@ -43,7 +43,9 @@ paths:
       operationId: getMe
       tags: [identity]
       summary: The signed-in customer
-      description: The caller's user id and roles. A user is created the first time their token reaches the API.
+      description: >-
+        The caller's user id, roles, the phone number they signed in with and the name they chose. A user is created the
+        first time their token reaches the API.
       responses:
         '200':
           description: The caller.
@@ -54,10 +56,52 @@ paths:
               example:
                 userId: 0199e5c4-7a3e-7c41-9d2a-5b8f1e6a2c10
                 roles: [customer]
+                phoneNumber: '+251911223344'
+                displayName: Hana M.
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
           $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+  /v1/me/profile:
+    put:
+      operationId: updateProfile
+      tags: [identity]
+      summary: Set the name the other side of a deal sees
+      description: >-
+        Replaces what the caller can edit about themselves. Without `displayName`, the name is removed and others see only
+        the last digits of the caller's number.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileUpdate'
+            example:
+              displayName: Hana M.
+      responses:
+        '200':
+          description: The caller, updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+              example:
+                userId: 0199e5c4-7a3e-7c41-9d2a-5b8f1e6a2c10
+                roles: [customer]
+                phoneNumber: '+251911223344'
+                displayName: Hana M.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
         '429':
           $ref: '#/components/responses/RateLimited'
   /v1/offers:
@@ -811,6 +855,24 @@ components:
           items:
             type: string
             enum: [customer, operator]
+        phoneNumber:
+          type: string
+          description: The number the caller signed in with, verified by SMS, in E.164 form.
+          pattern: '^\+[1-9][0-9]{7,14}$'
+        displayName:
+          type: string
+          description: The name the caller chose, shown to the other side of their deals.
+          minLength: 1
+          maxLength: 40
+    ProfileUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        displayName:
+          type: string
+          description: Letters (any script), spaces, `.`, `'` and `-`; trimmed. Absent removes the name.
+          minLength: 1
+          maxLength: 40
     Problem:
       type: object
       description: An RFC 9457 problem.

@@ -30,13 +30,28 @@ object TestTokens {
     val keys: KeyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
     private val stranger: KeyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
 
-    fun customer(subject: String = UUID.randomUUID().toString()) =
-        token(subject, roles = listOf("customer"), client = "escrow-web", amr = emptyList())
+    fun customer(
+        subject: String = UUID.randomUUID().toString(),
+        phoneNumber: String? = null,
+    ) = token(
+        subject,
+        roles = listOf("customer"),
+        client = "escrow-web",
+        amr = emptyList(),
+        extra = listOfNotNull(phoneNumber?.let { "phone_number" to it }).toMap(),
+    )
 
     fun operator(
         subject: String = UUID.randomUUID().toString(),
         amr: List<String> = listOf("pwd", "otp"),
-    ) = token(subject, roles = listOf("operator"), client = "escrow-backoffice", amr = amr)
+        username: String? = null,
+    ) = token(
+        subject,
+        roles = listOf("operator"),
+        client = "escrow-backoffice",
+        amr = amr,
+        extra = listOfNotNull(username?.let { "preferred_username" to it }).toMap(),
+    )
 
     fun token(
         subject: String = UUID.randomUUID().toString(),
@@ -47,6 +62,7 @@ object TestTokens {
         audience: List<String> = listOf(AUDIENCE),
         expiresIn: Duration = Duration.ofMinutes(5),
         signedByUs: Boolean = true,
+        extra: Map<String, Any> = emptyMap(),
     ): String {
         val now = Instant.now()
         val claims =
@@ -61,6 +77,7 @@ object TestTokens {
                 .claim("realm_access", mapOf("roles" to roles))
                 .claim("amr", amr)
                 .claim("typ", "Bearer")
+                .apply { extra.forEach { (name, value) -> claim(name, value) } }
                 .build()
         val jwt =
             SignedJWT(

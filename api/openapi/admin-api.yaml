@@ -61,6 +61,7 @@ paths:
                 userId: 0199e5c4-9b10-7f22-8e33-1a2b3c4d5e6f
                 roles: [operator]
                 mfa: true
+                username: robel
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
@@ -1192,6 +1193,9 @@ components:
         mfa:
           type: boolean
           description: The token shows a second factor.
+        username:
+          type: string
+          description: The operator's Keycloak username.
     Problem:
       type: object
       description: An RFC 9457 problem.

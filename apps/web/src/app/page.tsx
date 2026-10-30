@@ -1,17 +1,21 @@
 "use client";
 
+import { useMe } from "@/app/providers";
 import { Failed, useLoad } from "@/components/ui";
 import { useI18n } from "@/i18n/I18n";
 import { api, unwrap } from "@/lib/api";
 import { birr } from "@/lib/money";
+import { localPhone } from "@/lib/people";
 
 export default function Home() {
   const { t } = useI18n();
+  const { me } = useMe();
   const escrows = useLoad(() => unwrap(api.GET("/v1/escrows")), []);
   const offers = useLoad(() => unwrap(api.GET("/v1/offers")), []);
   const open = offers.data?.items.filter((o) => o.status === "OPEN") ?? [];
   return (
     <main className="page">
+      {me?.phoneNumber && <p className="muted">{t.signedInAs} {me.displayName ? `${me.displayName} · ` : ""}{localPhone(me.phoneNumber)}</p>}
       <div className="row">
         <a className="button primary" href="/offers/new/">{t.newOffer}</a>
         <a className="button plain" href="/join/">{t.join}</a>

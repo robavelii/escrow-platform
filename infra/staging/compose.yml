@@ -67,8 +67,10 @@ services:
       SPRING_PROFILES_ACTIVE: staging
       SPRING_DATASOURCE_USERNAME: escrow_migrator
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?set in /opt/escrow/.env}
-      # Staging never moves real money.
-      PAYMENTS_SIMULATED_ENABLED: "true"
+      # Payouts are simulated unless the server opts out in /opt/escrow/.env (PAYMENTS_SIMULATED_ENABLED=false), for
+      # real payouts through the payment phone under the device gateway's cap. backend.env cannot turn it off: this
+      # block overrides env_file.
+      PAYMENTS_SIMULATED_ENABLED: ${PAYMENTS_SIMULATED_ENABLED:-true}
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
     # The token issuer is this server's public name; reach it through the host's Caddy, not a hairpin through the
     # internet.

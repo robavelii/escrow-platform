@@ -1,9 +1,11 @@
 // The app shell (pages, scripts, styles, icons) is cached so the app opens on a bad connection. API calls (/v1) and
 // sign-in are never cached or served from the cache: money state is always live.
-const CACHE = "escrow-shell-v1";
+const CACHE = "escrow-shell-v2";
+// Every page of the app, so an installed app opens on any of them without a connection.
+const SHELL = ["/", "/offers/new/", "/join/", "/profile/", "/escrow/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(["/", "/manifest.webmanifest", "/icon.svg"])));
+  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
   self.skipWaiting();
 });
 
@@ -27,6 +29,9 @@ self.addEventListener("fetch", (event) => {
         }
         return response;
       })
-      .catch(() => caches.match(event.request).then((hit) => hit ?? caches.match("/"))),
+      .catch(() =>
+        // Offline: the cached page, whatever its query (/escrow/?id=…), else the home page.
+        caches.match(event.request, { ignoreSearch: event.request.mode === "navigate" }).then((hit) => hit ?? caches.match("/")),
+      ),
   );
 });

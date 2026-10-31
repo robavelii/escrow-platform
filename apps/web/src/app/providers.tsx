@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { I18nProvider, useI18n } from "@/i18n/I18n";
 import { api, type Schemas, unwrap } from "@/lib/api";
+import "@/lib/install";
 import { users } from "@/lib/oidc";
 import { initials } from "@/lib/people";
 
@@ -102,7 +103,10 @@ function SignedIn({ children }: { children: ReactNode }) {
 function Mark() {
   return (
     <span className="mark" aria-hidden="true">
-      <svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 8.5l3 3 7-7" fill="none" stroke="#fff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      <svg width="16" height="16" viewBox="0 0 16 16">
+        <path d="M5 7.5V5.5a3 3 0 0 1 6 0v2" fill="none" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" />
+        <rect x="3" y="7" width="10" height="7.5" rx="1.6" fill="#fff" />
+      </svg>
     </span>
   );
 }

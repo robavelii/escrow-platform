@@ -185,3 +185,10 @@ input[type="radio"] { width: 22px; min-height: 22px; }
 .invite h1, .invite > .muted { text-align: center; }
 .invite .code { border: 0; padding: 4px 0; margin: 4px 0; }
 .row.even { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* Install */
+.banner.info { background: var(--blue-soft); color: var(--blue-ink); }
+.install { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.install .row { margin: 0; }
+.small-button { min-height: 44px; padding: 0 16px; }
+.stacked { display: flex; flex-direction: column; }

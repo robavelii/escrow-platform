@@ -1,6 +1,7 @@
 package et.escrow.api
 
 import et.escrow.shared.Money
+import org.springframework.beans.factory.annotation.Value
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
@@ -15,7 +16,27 @@ import java.util.UUID
 @Transactional(readOnly = true)
 class AdminReads(
     private val jdbc: JdbcClient,
+    @param:Value("\${payments.telebirr.wallet-id:}") private val walletId: String,
+    @param:Value("\${payments.telebirr.wallet-msisdn:}") private val walletNumber: String,
 ) {
+    data class QueueCounts(
+        val payoutsUnknown: Int,
+        val depositReview: Int,
+        val disputes: Int,
+        val unallocatedReceipts: Int,
+        val returns: Int,
+    )
+
+    data class WalletHealth(
+        val wallet: String,
+        val number: String?,
+        val balance: Money?,
+        val observedAt: Instant?,
+        val reconciliation: String?,
+        val difference: Money?,
+        val reconciledAt: Instant?,
+    )
+
     data class UnknownPayout(
         val intentId: UUID,
         val escrowId: UUID,
@@ -124,6 +145,75 @@ class AdminReads(
             .query(UUID::class.java)
             .list()
             .filterNotNull()
+
+    /** How many items wait in each work queue, as the queue endpoints list them. */
+    fun queueCounts(): QueueCounts =
+        jdbc
+            .sql(
+                """
+                SELECT (SELECT count(*) FROM payment_intents WHERE status = 'UNKNOWN' AND kind <> 'RETURN') AS payouts_unknown,
+                       (SELECT count(*) FROM escrows WHERE state = 'DEPOSIT_REVIEW') AS deposit_review,
+                       (SELECT count(*) FROM escrows WHERE state = 'DISPUTED') AS disputes,
+                       (SELECT count(*) FROM telebirr_receipts WHERE allocation = 'UNALLOCATED') AS unallocated,
+                       (SELECT count(*) FROM payment_intents WHERE kind = 'RETURN' AND status IN ('PENDING', 'SUBMITTED', 'UNKNOWN')) AS returns
+                """.trimIndent(),
+            ).query { rs, _ ->
+                QueueCounts(
+                    rs.getInt("payouts_unknown"),
+                    rs.getInt("deposit_review"),
+                    rs.getInt("disputes"),
+                    rs.getInt("unallocated"),
+                    rs.getInt("returns"),
+                )
+            }.single()
+
+    /** Pending approvals someone other than [actor] requested: the ones [actor] can decide. */
+    fun approvalsWaitingFor(actor: String): Int =
+        jdbc
+            .sql("SELECT count(*) FROM approval_requests WHERE status = 'PENDING' AND requested_by <> :actor")
+            .param("actor", actor)
+            .query(Int::class.java)
+            .single()
+
+    fun openAlerts(): Int = jdbc.sql("SELECT count(*) FROM ops_alerts WHERE acknowledged_at IS NULL").query(Int::class.java).single()
+
+    /** Each wallet's latest balance observation and latest reconciliation: the configured wallet, and any other seen. */
+    fun wallets(): List<WalletHealth> {
+        val observed =
+            jdbc
+                .sql(
+                    "SELECT DISTINCT ON (wallet) wallet, balance, observed_at FROM wallet_balance_observations ORDER BY wallet, observed_at DESC",
+                ).query { rs, _ ->
+                    rs.getString("wallet") to
+                        (Money.ofCentimes(rs.getLong("balance")) to rs.getTimestamp("observed_at").toInstant())
+                }.list()
+                .toMap()
+        val reconciled =
+            jdbc
+                .sql("SELECT DISTINCT ON (wallet) wallet, status, difference, run_at FROM wallet_reconciliations ORDER BY wallet, id DESC")
+                .query { rs, _ ->
+                    rs.getString("wallet") to
+                        Triple(
+                            rs.getString("status"),
+                            rs.getObject("difference")?.let {
+                                Money.ofCentimes((it as Number).toLong())
+                            },
+                            rs.getTimestamp("run_at").toInstant(),
+                        )
+                }.list()
+                .toMap()
+        return (listOfNotNull(walletId.ifBlank { null }) + observed.keys + reconciled.keys).distinct().map { wallet ->
+            WalletHealth(
+                wallet = wallet,
+                number = walletNumber.ifBlank { null }?.takeIf { wallet == walletId },
+                balance = observed[wallet]?.first,
+                observedAt = observed[wallet]?.second,
+                reconciliation = reconciled[wallet]?.first,
+                difference = reconciled[wallet]?.second,
+                reconciledAt = reconciled[wallet]?.third,
+            )
+        }
+    }
 
     fun unallocatedReceipts(): List<Receipt> =
         jdbc

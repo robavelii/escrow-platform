@@ -71,8 +71,8 @@ export function EscrowPage() {
             <Descriptions.Item label="Description">{summary.description}</Descriptions.Item>
             <Descriptions.Item label="Amount">{birr(summary.amount)}</Descriptions.Item>
             <Descriptions.Item label="Deposit">{birr(summary.deposit)}</Descriptions.Item>
-            <Descriptions.Item label="Buyer">{summary.buyerId}</Descriptions.Item>
-            <Descriptions.Item label="Seller">{summary.sellerId}</Descriptions.Item>
+            <Descriptions.Item label="Buyer">{escrow?.buyerName ?? summary.buyerId}</Descriptions.Item>
+            <Descriptions.Item label="Seller">{escrow?.sellerName ?? summary.sellerId}</Descriptions.Item>
             <Descriptions.Item label="Pays out to">{escrow?.payoutDestination}</Descriptions.Item>
             <Descriptions.Item label="Refunds to">{escrow?.refundDestination}</Descriptions.Item>
           </Descriptions>
@@ -93,7 +93,7 @@ export function EscrowPage() {
                   { title: "#", dataIndex: "seq", width: 60 },
                   { title: "When", dataIndex: "at", render: when },
                   { title: "Action", dataIndex: "action" },
-                  { title: "Actor", dataIndex: "actor" },
+                  { title: "By", render: (_, row) => row.actorName ?? row.actor },
                   { title: "Details", dataIndex: "after", ellipsis: true },
                 ]}
               />
@@ -126,10 +126,18 @@ export function EscrowPage() {
                 pagination={false}
                 dataSource={escrow?.payouts}
                 columns={[
-                  { title: "Intent", dataIndex: "intentId" },
                   { title: "Kind", dataIndex: "kind" },
                   { title: "Amount", dataIndex: "amount", render: birr },
+                  { title: "To", dataIndex: "destination" },
+                  {
+                    title: "How",
+                    dataIndex: "provider",
+                    render: (provider?: string) => (provider === "simulated" ? <Tag color="gold">simulated: no money moved</Tag> : provider),
+                  },
                   { title: "Status", dataIndex: "status" },
+                  { title: "Provider reference", dataIndex: "providerReference" },
+                  { title: "Submitted", dataIndex: "submittedAt", render: when },
+                  { title: "Completed", dataIndex: "completedAt", render: when },
                 ]}
               />
             ),

@@ -134,6 +134,35 @@ class AdminApiTest
         }
 
         @Test
+        fun `the overview says what waits for whom, and approvals name their requester`() {
+            val named = TestTokens.operator(username = "checker-${UUID.randomUUID().toString().take(6)}")
+            val before = body(get("/admin/v1/overview"))
+            assertTrue(before["dailyPayoutLimit"]["minor"].asString().toLong() > 0)
+            assertTrue(before["queues"]["depositReview"].asInt() >= 0)
+            val mine = body(get("/admin/v1/overview", named))["approvalsWaitingForYou"].asInt()
+
+            val requested =
+                body(
+                    post(
+                        "/admin/v1/approvals",
+                        mapOf(
+                            "action" to "SET_FLAG",
+                            "payload" to mapOf("key" to "verify_et_enabled", "enabled" to true),
+                            "reason" to "overview",
+                        ),
+                        token = named,
+                    ),
+                )
+            val username = body(get("/admin/v1/me", named))["username"].asString()
+            assertEquals(username, requested["requestedByName"].asString())
+            assertEquals(before["approvalsWaitingForYou"].asInt() + 1, body(get("/admin/v1/overview"))["approvalsWaitingForYou"].asInt())
+            assertEquals(mine, body(get("/admin/v1/overview", named))["approvalsWaitingForYou"].asInt(), "not their own request")
+            val listed = body(get("/admin/v1/approvals"))["items"].first { it["id"].asString() == requested["id"].asString() }
+            assertEquals(username, listed["requestedByName"].asString())
+            post("/admin/v1/approvals/${requested["id"].asString()}/cancel", token = named)
+        }
+
+        @Test
         fun `the kill switch is one operator, lifting it is two`() {
             val paused = post("/admin/v1/controls/flags/payouts_paused/make-safe", mapOf("reason" to "wallet does not reconcile"))
             assertEquals(200, paused.statusCode(), paused.body())
@@ -274,6 +303,7 @@ class AdminApiTest
             assertEquals(200, detail.statusCode(), detail.body())
             assertEquals("500000", body(detail)["summary"]["deposit"]["minor"].asString())
             assertEquals("telebirr:0911111111", body(detail)["payoutDestination"].asString())
+            assertEquals("system", body(detail)["history"].first()["actorName"].asString(), "the creator here is system:test")
             assertTrue(body(detail)["history"].size() >= 3)
 
             val ledger = body(get("/admin/v1/escrows/${escrow.id}/ledger"))["items"]

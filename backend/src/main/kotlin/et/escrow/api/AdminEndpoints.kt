@@ -27,6 +27,11 @@ import et.escrow.api.contract.admin.model.EscrowSummaryList
 import et.escrow.api.contract.admin.model.LedgerEntries
 import et.escrow.api.contract.admin.model.LedgerEntriesItemsInner
 import et.escrow.api.contract.admin.model.LowerLimit
+import et.escrow.api.contract.admin.model.Overview
+import et.escrow.api.contract.admin.model.OverviewProvidersInner
+import et.escrow.api.contract.admin.model.OverviewQueues
+import et.escrow.api.contract.admin.model.OverviewWalletsInner
+import et.escrow.api.contract.admin.model.OverviewWalletsInnerReconciliation
 import et.escrow.api.contract.admin.model.PayoutList
 import et.escrow.api.contract.admin.model.PayoutListItemsInner
 import et.escrow.api.contract.admin.model.Reason
@@ -46,6 +51,7 @@ import et.escrow.escrow.EscrowService
 import et.escrow.escrow.EscrowState
 import et.escrow.escrow.EscrowView
 import et.escrow.identity.CurrentUsers
+import et.escrow.identity.Profiles
 import et.escrow.ops.Alerts
 import et.escrow.ops.Approvals
 import et.escrow.ops.Limit
@@ -54,7 +60,9 @@ import et.escrow.ops.SystemFlag
 import et.escrow.ops.SystemFlags
 import et.escrow.payments.DepositClaims
 import et.escrow.payments.PaymentIntents
+import et.escrow.payments.PaymentProviders
 import et.escrow.payments.ReceiptLookups
+import et.escrow.payments.SimulatedProvider
 import et.escrow.payments.VerificationOutcome
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -86,6 +94,8 @@ class AdminEndpoints(
     private val alerts: Alerts,
     private val lookups: ReceiptLookups,
     private val enrolmentCodes: EnrolmentCodes,
+    private val providers: PaymentProviders,
+    private val profiles: Profiles,
 ) : QueuesApi,
     AdminEscrowsApi,
     ApprovalsApi,
@@ -167,18 +177,31 @@ class AdminEndpoints(
 
     override fun getEscrowDetail(escrowId: UUID): ResponseEntity<EscrowDetail> {
         val escrow = escrows.find(escrowId)
+        val people = names(listOf(escrow.buyerId, escrow.sellerId))
         return ResponseEntity.ok(
             EscrowDetail(
                 summary = summary(escrow),
+                buyerName = people[escrow.buyerId],
+                sellerName = people[escrow.sellerId],
                 claims =
                     claims.forEscrow(escrowId).map {
                         EscrowDetailClaimsInner(it.id, it.reference, it.status.name, it.decision)
                     },
                 payouts =
                     intents.forEscrow(escrowId).map {
-                        EscrowDetailPayoutsInner(it.id, it.kind.name, money(it.amount), it.status.name)
+                        EscrowDetailPayoutsInner(
+                            intentId = it.id,
+                            kind = it.kind.name,
+                            amount = money(it.amount),
+                            status = it.status.name,
+                            provider = it.provider,
+                            providerReference = it.providerReference,
+                            destination = it.destination.value,
+                            submittedAt = it.submittedAt,
+                            completedAt = it.completedAt,
+                        )
                     },
-                history = audit.history(EscrowService.ENTITY, escrowId.toString()).map(::event),
+                history = events(audit.history(EscrowService.ENTITY, escrowId.toString())),
                 payoutDestination = escrow.payoutDestination,
                 refundDestination = escrow.refundDestination,
             ),
@@ -206,11 +229,11 @@ class AdminEndpoints(
     override fun getAuditTrail(
         entityType: String,
         entityId: String,
-    ): ResponseEntity<AuditEvents> = ResponseEntity.ok(AuditEvents(audit.history(entityType, entityId).map(::event)))
+    ): ResponseEntity<AuditEvents> = ResponseEntity.ok(AuditEvents(events(audit.history(entityType, entityId))))
 
     // Approvals (maker-checker) ------------------------------------------------------------------------------------------
 
-    override fun listPendingApprovals(): ResponseEntity<ApprovalList> = ResponseEntity.ok(ApprovalList(approvals.pending().map(::approval)))
+    override fun listPendingApprovals(): ResponseEntity<ApprovalList> = ResponseEntity.ok(ApprovalList(approvalList(approvals.pending())))
 
     override fun requestApproval(
         idempotencyKey: String,
@@ -226,7 +249,7 @@ class AdminEndpoints(
                     operator.actor,
                 )
             }
-        return ResponseEntity.status(HttpStatus.CREATED).body(approval(requested))
+        return ResponseEntity.status(HttpStatus.CREATED).body(approvalList(listOf(requested)).single())
     }
 
     override fun approveApproval(
@@ -235,11 +258,13 @@ class AdminEndpoints(
         decision: Decision?,
     ): ResponseEntity<Approval> =
         ResponseEntity.ok(
-            approval(
-                invalidApproval {
-                    approvals.approve(approvalId, users.current().actor, decision?.note)
-                },
-            ),
+            approvalList(
+                listOf(
+                    invalidApproval {
+                        approvals.approve(approvalId, users.current().actor, decision?.note)
+                    },
+                ),
+            ).single(),
         )
 
     override fun rejectApproval(
@@ -249,17 +274,59 @@ class AdminEndpoints(
     ): ResponseEntity<Approval> {
         val note =
             decision.note?.takeIf { it.isNotBlank() } ?: throw ApiProblem(HttpStatus.BAD_REQUEST, "malformed", "A rejection needs a note.")
-        return ResponseEntity.ok(approval(approvals.reject(approvalId, users.current().actor, note)))
+        return ResponseEntity.ok(approvalList(listOf(approvals.reject(approvalId, users.current().actor, note))).single())
     }
 
     override fun cancelApproval(
         idempotencyKey: String,
         approvalId: UUID,
-    ): ResponseEntity<Approval> = ResponseEntity.ok(approval(approvals.cancel(approvalId, users.current().actor)))
+    ): ResponseEntity<Approval> = ResponseEntity.ok(approvalList(listOf(approvals.cancel(approvalId, users.current().actor))).single())
 
     // Controls -------------------------------------------------------------------------------------------------------
 
     override fun getControls(): ResponseEntity<Controls> = ResponseEntity.ok(controls())
+
+    override fun getOverview(): ResponseEntity<Overview> {
+        val queues = reads.queueCounts()
+        return ResponseEntity.ok(
+            Overview(
+                payoutsPaused = flags.isOn(SystemFlag.PAYOUTS_PAUSED),
+                providers =
+                    providers.names.sorted().map { name ->
+                        OverviewProvidersInner(name, providers.find(name)?.available() == true, name == SimulatedProvider.NAME)
+                    },
+                wallets =
+                    reads.wallets().map {
+                        OverviewWalletsInner(
+                            wallet = it.wallet,
+                            number = it.number,
+                            balance = it.balance?.let(::money),
+                            observedAt = it.observedAt,
+                            reconciliation =
+                                it.reconciliation?.let { status ->
+                                    OverviewWalletsInnerReconciliation(
+                                        OverviewWalletsInnerReconciliation.Status.valueOf(status),
+                                        it.reconciledAt!!,
+                                        it.difference?.let(::money),
+                                    )
+                                },
+                        )
+                    },
+                paidOutToday = money(limits.reservedToday()),
+                dailyPayoutLimit = money(limits.get(Limit.DAILY_PAYOUT_MAX)),
+                queues =
+                    OverviewQueues(
+                        queues.payoutsUnknown,
+                        queues.depositReview,
+                        queues.disputes,
+                        queues.unallocatedReceipts,
+                        queues.returns,
+                    ),
+                approvalsWaitingForYou = reads.approvalsWaitingFor(users.current().actor),
+                openAlerts = reads.openAlerts(),
+            ),
+        )
+    }
 
     /** The kill switch: one operator makes things safer alone. Lifting it again is SET_FLAG maker-checker. */
     override fun makeFlagSafe(
@@ -425,8 +492,68 @@ class AdminEndpoints(
             limits = Limit.entries.map { ControlsLimitsInner(it.name, money(limits.get(it))) },
         )
 
-    private fun event(event: DomainAuditEvent) =
-        AuditEvent(event.seq, event.action, event.actor, event.occurredAt, event.beforeState, event.afterState)
+    private fun events(list: List<DomainAuditEvent>): List<AuditEvent> {
+        val names = names(list.map { it.actor })
+        return list.map {
+            AuditEvent(
+                seq = it.seq,
+                action = it.action,
+                actor = it.actor,
+                at = it.occurredAt,
+                before = it.beforeState,
+                after = it.afterState,
+                actorName = names[it.actor],
+            )
+        }
+    }
+
+    /**
+     * Who each actor is, as people know them: an operator's username; a customer's chosen name and masked number;
+     * `system` or `payment phone` for the rest. An actor nobody can name is left out.
+     */
+    private fun names(actors: Collection<String>): Map<String, String> {
+        val ids =
+            actors
+                .filter {
+                    it.startsWith(
+                        "user:",
+                    )
+                }.associateWith { runCatching { UUID.fromString(it.removePrefix("user:")) }.getOrNull() }
+        val found = profiles.ofUsers(ids.values.filterNotNull())
+        return actors
+            .toSet()
+            .mapNotNull { actor ->
+                val name =
+                    when {
+                        actor.startsWith("system:") -> "system"
+                        actor.startsWith("device:") -> "payment phone"
+                        else ->
+                            ids[actor]?.let(found::get)?.let { p ->
+                                p.username
+                                    ?: listOfNotNull(p.displayName, Profiles.masked(p.phoneNumber)).joinToString(" · ").ifEmpty { null }
+                            }
+                    }
+                name?.let { actor to it }
+            }.toMap()
+    }
+
+    private fun approvalList(list: List<DomainApproval>): List<Approval> {
+        val names = names(list.flatMap { listOfNotNull(it.requestedBy, it.decidedBy) })
+        val devices by lazy { reads.devices().associate { it.id.toString() to it.label } }
+        return list.map { approval ->
+            val escrowReference =
+                (approval.payload["escrowId"] as? String)
+                    ?.let { runCatching { UUID.fromString(it) }.getOrNull() }
+                    ?.let { runCatching { escrows.find(it).reference }.getOrNull() }
+            val deviceLabel = (approval.payload["deviceId"] as? String)?.let { devices[it] }
+            approval(approval).copy(
+                requestedByName = names[approval.requestedBy],
+                decidedByName = approval.decidedBy?.let(names::get),
+                escrowReference = escrowReference,
+                deviceLabel = deviceLabel,
+            )
+        }
+    }
 
     private fun approval(approval: DomainApproval) =
         Approval(

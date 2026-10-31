@@ -149,3 +149,39 @@ input[type="radio"] { width: 22px; min-height: 22px; }
 .timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .timeline li { position: relative; padding-left: 22px; display: flex; flex-direction: column; }
 .timeline li::before { content: ""; position: absolute; left: 0; top: 7px; width: 10px; height: 10px; border-radius: 5px; background: var(--green); }
+
+/* Home */
+.deal { gap: 8px; }
+.deal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.deal-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.nowrap { white-space: nowrap; }
+.bar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.bar i { height: 4px; border-radius: 2px; background: var(--line); }
+.bar i.done { background: var(--green); }
+.bar i.current { background: #e8a35c; }
+.chip { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 0.85rem; font-weight: 600; }
+.chip.turn { background: var(--amber-soft); color: var(--amber); }
+.offer { display: flex; flex-direction: column; gap: 6px; }
+.finished { margin-top: 16px; }
+.finished summary { width: 100%; justify-content: space-between; list-style: none; }
+.finished summary::-webkit-details-marker { display: none; }
+.empty .row { margin-top: 12px; }
+
+/* New offer, join, invite */
+.seg.wide { display: grid; width: 100%; }
+.seg.wide button { min-height: 44px; }
+.form-card { display: flex; flex-direction: column; gap: 16px; }
+.form-card fieldset { flex-direction: column; gap: 8px; }
+.price { font-size: 1.25rem; font-weight: 700; }
+.preview { padding: 12px; background: var(--ground); border-radius: 10px; }
+.preview .good { color: var(--green); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips.even { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.chips button { min-height: 44px; padding: 0 14px; border-radius: 999px; font-weight: 500; }
+.chips.even button { border-radius: 10px; padding: 0 6px; }
+.chips button[aria-pressed="true"] { border: 2px solid var(--green); background: var(--green-soft); color: var(--green-dark); font-weight: 700; }
+.code-input { text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; }
+.invite .check { width: 56px; height: 56px; border-radius: 28px; background: var(--green-soft); color: var(--green); display: flex; align-items: center; justify-content: center; font-size: 1.6rem; font-weight: 700; margin: 8px auto 0; }
+.invite h1, .invite > .muted { text-align: center; }
+.invite .code { border: 0; padding: 4px 0; margin: 4px 0; }
+.row.even { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }

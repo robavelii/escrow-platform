@@ -20,12 +20,12 @@ dependencies {
     compileOnly("org.keycloak:keycloak-server-spi:$keycloak")
     compileOnly("org.keycloak:keycloak-server-spi-private:$keycloak")
     compileOnly("org.keycloak:keycloak-services:$keycloak")
-    compileOnly("org.jboss.logging:jboss-logging:3.6.1.Final")
+    compileOnly("org.jboss.logging:jboss-logging:3.6.3.Final")
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-    testRuntimeOnly("org.jboss.logging:jboss-logging:3.6.1.Final")
+    testRuntimeOnly("org.jboss.logging:jboss-logging:3.6.3.Final")
 }
 
 tasks.withType<JavaCompile> {

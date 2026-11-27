@@ -160,6 +160,8 @@ class SecurityConfiguration(
         http
             .securityMatcher(
                 "/device/**",
+                // Telegram's updates: authenticated by the webhook secret header (notify/TelegramBot.kt).
+                "/telegram/webhook",
                 "/actuator/health",
                 "/actuator/health/**",
                 "/actuator/info",

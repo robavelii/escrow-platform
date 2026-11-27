@@ -3,6 +3,7 @@ package et.escrow.notify
 import et.escrow.escrow.EscrowState
 import et.escrow.escrow.EscrowTransitioned
 import et.escrow.escrow.EscrowView
+import et.escrow.identity.Profiles
 import jakarta.annotation.PreDestroy
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
@@ -15,15 +16,19 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
- * Tells the people in a deal what changed, by Web Push (docs/REDESIGN.md, C5): after each committed transition, the
- * parties who did not cause it get one short message in the language their browser subscribed with, linking to the
- * deal. Sending happens off the request thread; a full queue drops notifications rather than slowing anything down.
+ * Tells the people in a deal what changed (docs/REDESIGN.md, C5): after each committed transition, the parties who did
+ * not cause it get one short message linking to the deal, by Web Push in each browser they subscribed, in its language,
+ * and by the Telegram bot if they signed in with Telegram and have started the bot, in their Telegram language. Sending
+ * happens off the request thread; a full queue drops notifications rather than slowing anything down.
  */
 @Component
 class DealNotifier(
     private val subscriptions: PushSubscriptions,
     private val delivery: PushDelivery,
     private val json: JsonMapper,
+    private val profiles: Profiles,
+    private val telegram: TelegramBot,
+    private val chats: TelegramChats,
 ) {
     private val sender = ThreadPoolExecutor(1, 2, 30, TimeUnit.SECONDS, ArrayBlockingQueue(500), ThreadPoolExecutor.DiscardPolicy())
 
@@ -55,6 +60,17 @@ class DealNotifier(
             val text = text(escrow, role, subscription.language) ?: continue
             val message = Message(escrow.description.take(80), text, "/escrow/?id=${escrow.id}")
             subscriptions.record(subscription, delivery.deliver(subscription, json.writeValueAsBytes(message)))
+        }
+        if (!telegram.enabled) return
+        val telegramIds = profiles.ofUsers(recipients.keys).mapNotNull { (userId, profile) -> profile.telegramId?.let { userId to it } }
+        val languages = chats.reachable(telegramIds.map { it.second })
+        for ((userId, telegramId) in telegramIds) {
+            val language = languages[telegramId] ?: continue
+            val text = text(escrow, recipients.getValue(userId), language) ?: continue
+            val button = TelegramBot.AppButton(if (language == "am") "ስምምነቱን ይክፈቱ" else "Open the deal", "/escrow/?id=${escrow.id}")
+            if (telegram.send(telegramId, "${escrow.description.take(80)}\n$text", button) == TelegramBot.Sent.BLOCKED) {
+                chats.stopped(telegramId)
+            }
         }
     }
 

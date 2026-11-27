@@ -14,9 +14,9 @@ escrow-staging.rfh.et {
 		reverse_proxy 127.0.0.1:8180
 	}
 
-	# The backend: core-api (Keycloak tokens), the device API (signed), health, and the API docs. admin-api is served
-	# only on the console's host, behind Cloudflare Access.
-	@backend path /v1/* /device/* /actuator/* /swagger-ui* /swagger-ui/* /docs/* /v3/api-docs/*
+	# The backend: core-api (Keycloak tokens), the device API (signed), the Telegram bot's webhook (its secret header),
+	# health, and the API docs. admin-api is served only on the console's host, behind Cloudflare Access.
+	@backend path /v1/* /device/* /telegram/webhook /actuator/* /swagger-ui* /swagger-ui/* /docs/* /v3/api-docs/*
 	handle @backend {
 		reverse_proxy 127.0.0.1:8090
 	}

@@ -15,7 +15,11 @@ jobs:
         env:
           BRANCH: ${{ github.head_ref }}
         run: |
-          if [[ ! "$BRANCH" =~ ^(feat|fix|chore|ci|docs|refactor|test|perf|security|dependabot)/[a-z0-9._/-]+$ ]]; then
+          # Dependabot names branches after artifacts and versions, e.g. jboss-logging-3.6.3.Final.
+          if [[ "$BRANCH" =~ ^dependabot/[A-Za-z0-9._/-]+$ ]]; then
+            exit 0
+          fi
+          if [[ ! "$BRANCH" =~ ^(feat|fix|chore|ci|docs|refactor|test|perf|security)/[a-z0-9._/-]+$ ]]; then
             echo "::error::Branch '$BRANCH' must match <type>/<kebab-description> (see CONTRIBUTING.md)"
             exit 1
           fi

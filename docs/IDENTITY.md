@@ -9,11 +9,11 @@ Keycloak issues the tokens. The backend is an OAuth2 resource server: it holds n
 | Item | Setting |
 |---|---|
 | Roles | `customer` (core-api), `operator` (admin-api) |
-| `escrow-web` | Public client with PKCE (S256). Serves the customer web app and the Telegram Mini App. Its tokens carry only the `customer` role (scope mapping). Sign-in uses the **customer phone** flow (below). |
+| `escrow-web` | Public client with PKCE (S256). Serves the customer web app and the Telegram Mini App. Its tokens carry only the `customer` role (scope mapping). Sign-in uses the **customer phone** flow: Telegram launch data inside the Mini App, a phone number and SMS code anywhere else (below). |
 | `escrow-backoffice` | Public client with PKCE. Its tokens carry only the `operator` role. Sign-in uses the **operator browser** flow: password, then a refusal for anyone without the `operator` role, then a TOTP code **every time**. An operator with no OTP device sets one up at first login. |
 | `escrow-api` | Audience only. Every app token has `aud: escrow-api`. |
-| Token claims | `realm_access.roles`, `azp` (the app), `amr` (`["pwd","otp"]` after the operator flow, `["sms"]` after the customer one); customers also `phone_number` (E.164) and `phone_number_verified` |
-| Policies | Access tokens last 5 minutes. Refresh tokens rotate (single use). Brute-force lockout is on. No self-registration with a password: a customer account is created only by a verified phone sign-in. |
+| Token claims | `realm_access.roles`, `azp` (the app), `amr` (`["pwd","otp"]` after the operator flow; `["sms"]` or `["telegram"]` after the customer one); customers signed in by phone also `phone_number` (E.164) and `phone_number_verified`, those signed in by Telegram `telegram_id` and `name` |
+| Policies | Access tokens last 5 minutes. Refresh tokens rotate (single use). Brute-force lockout is on. No self-registration with a password: a customer account is created only by a verified phone or Telegram sign-in. |
 | Languages | English and Amharic; the web app passes its language (`ui_locales`) |
 
 ## What the API requires
@@ -73,9 +73,28 @@ Only a salted SHA-256 of a code is kept, in the authentication session. No code 
 
 Build the provider with `cd backend && ./gradlew :keycloak-phone-otp:jar`; `KeycloakLoginTest` runs the realm with it and a fake AfroMessage. The Amharic texts (`theme-resources/messages/messages_am.properties`) are a draft for review.
 
+## Telegram sign-in
+
+Inside the Telegram Mini App, customers sign in with their Telegram account alone: no phone number, no code. It is the `telegram-mini-app` authenticator in the same provider jar, first in the **customer phone** flow as an alternative to the phone sign-in.
+
+1. The web app, opened in Telegram, starts the usual authorization request with one more parameter: `tg_init_data`, the Mini App's launch data (`Telegram.WebApp.initData`). Keycloak keeps unknown authorization parameters as client notes; the authenticator reads it from there, once.
+2. Without it (any browser outside Telegram) the step is skipped and the phone sign-in runs.
+3. With it, the data must carry a valid hash for **this bot's token** (Telegram's documented HMAC-SHA256 check) and an `auth_date` no older than 10 minutes, and must not have signed in before: each launch data signs in **once** (its hash is kept in Keycloak's single-use store). Anything else ends on an error page; it never falls through to the phone form.
+4. The customer is the account whose `telegram_id` attribute matches, created at the first sign-in: role `customer`, username `tg-<id>`, first and last name as on Telegram (refreshed at each sign-in), `telegram_username` if they have one.
+
+A Telegram account has no phone number in Escrow, and needs none: each side gives its Telebirr number when it claims or creates an escrow. A person who signs in by phone on the web and by Telegram in the Mini App has two separate accounts.
+
+| Setting (Keycloak) | |
+|---|---|
+| `TELEGRAM_BOT_TOKEN` | The bot's token from @BotFather. Without it Keycloak starts, the phone sign-in works, and Telegram sign-in is refused with "not available right now". Anyone with the token can sign in as any Telegram user: keep it as secret as the database password. |
+| `--spi-authenticator--telegram-mini-app--max-age` | Seconds the launch data stays usable after the Mini App opened (default 600). After that, or after signing out, the person closes and reopens the Mini App. |
+
+Launch data travels in the authorization URL, which proxies may log (staging's Caddy does). That is why it is single-use and short-lived: a copy is worthless once it has signed in, or after 10 minutes. The authenticator itself logs only why data was refused and the Telegram id it signed in.
+
+A link to the authorization endpoint with someone else's launch data (login CSRF) gets nowhere: the customer flow has no cookie step, so Keycloak never reuses that session silently, and the web app rejects a callback it did not start (no matching `state`).
+
 ## Not yet
 
-- **Telegram sign-in** (4.6 part 2).
 - **WebAuthn for operators.** The realm has the required action, but the operator flow asks for TOTP only.
 
 ## Deployables and Cloudflare Access

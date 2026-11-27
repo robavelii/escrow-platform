@@ -123,6 +123,29 @@
             "id.token.claim": "true",
             "userinfo.token.claim": "true"
           }
+        },
+        {
+          "name": "telegram_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "telegram_id",
+            "claim.name": "telegram_id",
+            "jsonType.label": "long",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "full name",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-full-name-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
         }
       ]
     },
@@ -192,14 +215,22 @@
     {
       "id": "7c2e9b14-4d6a-4f0e-8b31-5a9d2c7e4f10",
       "alias": "customer phone",
-      "description": "Customers: an Ethiopian mobile number and a one-time SMS code (identity/keycloak-phone-otp). The account is created at the first verified sign-in.",
+      "description": "Customers: Telegram's signed launch data in the Mini App (telegram-mini-app), else an Ethiopian mobile number and SMS code (phone-otp); identity/keycloak-phone-otp. The account is created at the first verified sign-in.",
       "providerId": "basic-flow",
       "topLevel": true,
       "builtIn": false,
       "authenticationExecutions": [
         {
+          "authenticator": "telegram-mini-app",
+          "requirement": "ALTERNATIVE",
+          "priority": 5,
+          "userSetupAllowed": false,
+          "authenticatorFlow": false,
+          "authenticatorConfig": "amr telegram"
+        },
+        {
           "authenticator": "phone-otp",
-          "requirement": "REQUIRED",
+          "requirement": "ALTERNATIVE",
           "priority": 10,
           "userSetupAllowed": false,
           "authenticatorFlow": false,
@@ -305,6 +336,13 @@
       "alias": "amr sms",
       "config": {
         "default.reference.value": "sms",
+        "default.reference.maxAge": "36000"
+      }
+    },
+    {
+      "alias": "amr telegram",
+      "config": {
+        "default.reference.value": "telegram",
         "default.reference.maxAge": "36000"
       }
     }

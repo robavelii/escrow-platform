@@ -36,7 +36,7 @@ services:
       - "127.0.0.1:8180:8080"
     volumes:
       - ./keycloak/escrow-realm.json:/opt/keycloak/data/import/escrow-realm.json:ro
-      # Customer phone sign-in (identity/keycloak-phone-otp). Build it first: (cd backend && ./gradlew :keycloak-phone-otp:jar)
+      # Customer sign-in, phone and Telegram (identity/keycloak-phone-otp). Build it first: (cd backend && ./gradlew :keycloak-phone-otp:jar)
       - ../identity/keycloak-phone-otp/build/libs/escrow-phone-otp.jar:/opt/keycloak/providers/escrow-phone-otp.jar:ro
 
 volumes:

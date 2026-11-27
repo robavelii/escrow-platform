@@ -1,4 +1,4 @@
-// A Keycloak provider (docs/IDENTITY.md, "Customer phone sign-in"): a jar dropped into /opt/keycloak/providers.
+// Keycloak providers for customer sign-in (docs/IDENTITY.md: "Customer phone sign-in", "Telegram sign-in"): a jar dropped into /opt/keycloak/providers.
 // Keycloak supplies everything it compiles against, so nothing is bundled.
 plugins {
     `java-library`
@@ -26,6 +26,8 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testRuntimeOnly("org.jboss.logging:jboss-logging:3.6.3.Final")
+    // TelegramUser parses with the Jackson that Keycloak ships; the tests need it on their own classpath.
+    testImplementation("org.keycloak:keycloak-core:$keycloak")
 }
 
 tasks.withType<JavaCompile> {

@@ -16,11 +16,11 @@ A test deployment on a shared ARM64 Ubuntu server, kept apart from the other app
 | `/opt/escrow/postgres/` | Postgres configuration and entrypoints, from `postgres/` |
 | `/opt/escrow/wal-archive/`, `/opt/escrow/backups/` | Every WAL segment, and the last 7 nightly base backups |
 | `/opt/escrow/bin/keycloak-setup`, `keycloak-operator` | Fit the imported realm to staging's URLs; create an operator (below) |
-| `/opt/escrow/keycloak/` | The realm file and the phone sign-in provider jar, from `infra/keycloak/` and `identity/keycloak-phone-otp` |
+| `/opt/escrow/keycloak/` | The realm file and the customer sign-in provider jar (phone and Telegram), from `infra/keycloak/` and `identity/keycloak-phone-otp` |
 | `/opt/escrow/web/`, `/opt/escrow/console/` | The two static apps, installed by `deploy-apps.sh` |
 | `/opt/escrow/.env` | `POSTGRES_PASSWORD`, `REPLICATION_PASSWORD`, `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, generated once on the server, never leave it; `PAYMENTS_SIMULATED_ENABLED=false` for real payouts (below) |
 | `/opt/escrow/backend.env` | Secrets and per-server backend settings, never committed: `VERIFY_ET_API_KEY`, `IDENTITY_ISSUER_URI`, `ADMIN_CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `ADMIN_CLOUDFLARE_ACCESS_AUDIENCE`, `DEVICES_ATTESTATION_SIGNING_CERT_SHA256`, `DEVICES_COMMAND_KEY_PRIVATE_KEY`; the wallet (`PAYMENTS_TELEBIRR_WALLET_ID`, `PAYMENTS_TELEBIRR_WALLET_MSISDN`), `PAYMENTS_DEVICE_GATEWAY_ENABLED`, `PAYMENTS_DEVICE_GATEWAY_MAX_PAYOUT`; deal notifications' VAPID keys (`PUSH_VAPID_PUBLIC_KEY`, `PUSH_VAPID_PRIVATE_KEY`, `PUSH_VAPID_SUBJECT`) |
-| `/opt/escrow/keycloak.env` | Keycloak's: `AFROMESSAGE_API_KEY`, `PHONE_OTP_SMS_SENDER` |
+| `/opt/escrow/keycloak.env` | Keycloak's: `AFROMESSAGE_API_KEY`, `PHONE_OTP_SMS_SENDER`, `TELEGRAM_BOT_TOKEN` (Telegram sign-in, docs/IDENTITY.md) |
 | `/opt/escrow/RELEASE` | Label of the release that is live |
 | `/etc/caddy/sites/escrow.caddy` | Both sites on the server's shared Caddy; from `escrow.caddy` |
 

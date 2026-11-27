@@ -1,1 +1,2 @@
 et.escrow.keycloak.phoneotp.PhoneOtpAuthenticatorFactory
+et.escrow.keycloak.telegram.TelegramAuthenticatorFactory

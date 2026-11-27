@@ -40,8 +40,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * The realm in `infra/keycloak/escrow-realm.json`, imported into a real Keycloak with the phone sign-in provider
- * (identity/keycloak-phone-otp) and a fake AfroMessage, against the API (roadmap 4.1): the browser logins the apps use
+ * The realm in `infra/keycloak/escrow-realm.json`, imported into a real Keycloak with the customer sign-in providers
+ * (identity/keycloak-phone-otp: phone and Telegram) and a fake AfroMessage, against the API (roadmap 4.1): the browser logins the apps use
  * (authorization code with PKCE), and what the API makes of their tokens.
  */
 @Tag("keycloak")
@@ -187,6 +187,7 @@ class KeycloakLoginTest
             client: String,
             redirect: String,
             steps: Steps,
+            extra: List<Pair<String, String>> = emptyList(),
         ): Login {
             val cookies = mutableMapOf<String, String>()
 
@@ -225,8 +226,11 @@ class KeycloakLoginTest
                         "scope" to "openid",
                         "code_challenge" to challenge,
                         "code_challenge_method" to "S256",
+                        *extra.toTypedArray(),
                     )
-            val response = steps.run(send(HttpRequest.newBuilder(URI(authorize))).body(), ::submit)
+            // A login that needs no page (the Telegram Mini App) redirects straight back, or stops on an error page.
+            val first = send(HttpRequest.newBuilder(URI(authorize)))
+            val response = if (first.statusCode() == 302 || steps === noPages) first else steps.run(first.body(), ::submit)
             val location = response.headers().firstValue("Location").orElse(null)
             if (response.statusCode() != 302 || location == null || !location.startsWith(redirect)) {
                 return Login.Stopped(response.statusCode(), response.body())
@@ -324,6 +328,83 @@ class KeycloakLoginTest
             assertEquals(before, SMS.size, "nothing is sent to a number that is not a mobile")
         }
 
+        /** Launch data as Telegram signs it for the test bot (TelegramInitData), opened [age] ago. */
+        private fun launchData(
+            telegramId: Long,
+            age: Duration = Duration.ofSeconds(5),
+            token: String = BOT_TOKEN,
+        ): String {
+            val fields =
+                sortedMapOf(
+                    "auth_date" to (System.currentTimeMillis() / 1000 - age.seconds).toString(),
+                    "query_id" to "AAH-test-$tag",
+                    "user" to
+                        """{"id":$telegramId,"first_name":"Hana","last_name":"Mekonnen","username":"hana_$tag","language_code":"am"}""",
+                )
+            val secret =
+                Mac
+                    .getInstance("HmacSHA256")
+                    .apply {
+                        init(SecretKeySpec("WebAppData".toByteArray(), "HmacSHA256"))
+                    }.doFinal(token.toByteArray())
+            val hash =
+                Mac
+                    .getInstance("HmacSHA256")
+                    .apply { init(SecretKeySpec(secret, "HmacSHA256")) }
+                    .doFinal(fields.entries.joinToString("\n") { "${it.key}=${it.value}" }.toByteArray())
+                    .joinToString("") { "%02x".format(it) }
+            return form(*fields.toList().toTypedArray(), "hash" to hash)
+        }
+
+        /** For logins that must show no form: whatever Keycloak answers first is the outcome. */
+        private val noPages = Steps { _, _ -> error("not called: login() returns Keycloak's first answer for noPages") }
+
+        @Test
+        fun `customers in the Telegram Mini App sign in with Telegram's launch data alone`() {
+            val telegramId = Random.nextLong(100_000_000, 999_999_999)
+
+            val customer =
+                assertNotNull(login(WEB, WEB_REDIRECT, noPages, listOf("tg_init_data" to launchData(telegramId))) as? Login.Token)
+            assertEquals(listOf("customer"), roles(customer.claims), "a new Telegram account becomes a customer")
+            assertTrue("telegram" in amr(customer.claims), "the token says how they signed in: ${amr(customer.claims)}")
+            assertEquals(telegramId, customer.claims["telegram_id"]?.asLong(), customer.claims.toString())
+            assertEquals("Hana Mekonnen", customer.claims["name"]?.asString())
+            assertEquals(null, customer.claims["phone_number"], "no phone number: none was given")
+            val me = api("/v1/me", customer.accessToken)
+            assertEquals(200, me.statusCode(), me.body())
+
+            // Opening the Mini App again (new launch data) is the same person.
+            val again =
+                assertNotNull(
+                    login(
+                        WEB,
+                        WEB_REDIRECT,
+                        noPages,
+                        listOf("tg_init_data" to launchData(telegramId, Duration.ofSeconds(3))),
+                    ) as? Login.Token,
+                )
+            assertEquals(customer.claims["sub"].asString(), again.claims["sub"].asString())
+
+            // The same launch data cannot sign in twice: a copied link or a logged URL is worthless.
+            val once = launchData(telegramId, Duration.ofSeconds(1))
+            assertNotNull(login(WEB, WEB_REDIRECT, noPages, listOf("tg_init_data" to once)) as? Login.Token)
+            val replayed = login(WEB, WEB_REDIRECT, noPages, listOf("tg_init_data" to once))
+            assertTrue(replayed is Login.Stopped && replayed.page.contains("open it again from the bot"), "replayed: $replayed")
+
+            // Data signed for another bot, or changed after signing, is refused; it never falls through to the phone form.
+            val forged = login(WEB, WEB_REDIRECT, noPages, listOf("tg_init_data" to launchData(telegramId, token = BOT_TOKEN + "x")))
+            assertTrue(forged is Login.Stopped && forged.page.contains("could not confirm your Telegram account"), "forged: $forged")
+            val altered = launchData(telegramId).replace(telegramId.toString(), (telegramId + 1).toString())
+            val changed = login(WEB, WEB_REDIRECT, noPages, listOf("tg_init_data" to altered))
+            assertTrue(changed is Login.Stopped && changed.page.contains("could not confirm your Telegram account"))
+
+            // Launch data from a Mini App opened long ago is refused with a reason the person can act on.
+            val old = login(WEB, WEB_REDIRECT, noPages, listOf("tg_init_data" to launchData(telegramId, Duration.ofHours(2))))
+            assertTrue(old is Login.Stopped && old.page.contains("open it again from the bot"), "expired: $old")
+
+            // Outside Telegram nothing changes: the other test signs in by phone through this same flow.
+        }
+
         @Test
         fun `realm logins give tokens the API accepts for exactly what each person may do`() {
             users()
@@ -363,6 +444,9 @@ class KeycloakLoginTest
             private const val BACKOFFICE_REDIRECT = "http://localhost:5173/callback"
             private const val TOTP_SECRET = "a-test-totp-secret-for-keycloak!"
 
+            /** The test Keycloak's bot token: made up, it belongs to no bot. */
+            private const val BOT_TOKEN = "1234567890:AAH_keycloak-login-test-token_xyz"
+
             /** Every SMS the fake AfroMessage was asked to send: (to, message). */
             private val SMS = CopyOnWriteArrayList<Pair<String, String>>()
             private val AFRO_AUTH = AtomicReference<String>()
@@ -394,6 +478,7 @@ class KeycloakLoginTest
                         .withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
                         .withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", "admin")
                         .withEnv("AFROMESSAGE_API_KEY", "test-afromessage-key")
+                        .withEnv("TELEGRAM_BOT_TOKEN", BOT_TOKEN)
                         .withEnv("AFROMESSAGE_BASE_URL", "http://host.testcontainers.internal:$port/api/")
                         .withCopyFileToContainer(
                             MountableFile.forHostPath(Path.of("../infra/keycloak/escrow-realm.json")),

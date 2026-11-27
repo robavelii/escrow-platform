@@ -1,6 +1,6 @@
 # Staging
 
-A test deployment on a shared ARM64 Ubuntu server, kept apart from the other apps there as the `escrow` compose project in `/opt/escrow`: the backend, Keycloak, the customer web app and the operator console. It runs with `payments.simulated.enabled=true` and the device gateway off, so it never pays anyone. It does call Verify.ET (read-only) and send sign-in SMS (AfroMessage), both with real keys. Not for production.
+A test deployment on a shared ARM64 Ubuntu server, kept apart from the other apps there as the `escrow` compose project in `/opt/escrow`: the backend, Keycloak, the customer web app and the operator console. Payouts are simulated (`payments.simulated.enabled=true`, set in `compose.yml`) unless the server opts out (below), so by default it never pays anyone. It does call Verify.ET (read-only) and send sign-in SMS (AfroMessage), both with real keys. Not for production.
 
 | URL | What |
 |---|---|
@@ -18,8 +18,8 @@ A test deployment on a shared ARM64 Ubuntu server, kept apart from the other app
 | `/opt/escrow/bin/keycloak-setup`, `keycloak-operator` | Fit the imported realm to staging's URLs; create an operator (below) |
 | `/opt/escrow/keycloak/` | The realm file and the phone sign-in provider jar, from `infra/keycloak/` and `identity/keycloak-phone-otp` |
 | `/opt/escrow/web/`, `/opt/escrow/console/` | The two static apps, installed by `deploy-apps.sh` |
-| `/opt/escrow/.env` | `POSTGRES_PASSWORD`, `REPLICATION_PASSWORD`, `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, generated once on the server, never leave it |
-| `/opt/escrow/backend.env` | Secrets and per-server backend settings, never committed: `VERIFY_ET_API_KEY`, `IDENTITY_ISSUER_URI`, `ADMIN_CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `ADMIN_CLOUDFLARE_ACCESS_AUDIENCE`, `DEVICES_ATTESTATION_SIGNING_CERT_SHA256`, `DEVICES_COMMAND_KEY_PRIVATE_KEY` |
+| `/opt/escrow/.env` | `POSTGRES_PASSWORD`, `REPLICATION_PASSWORD`, `KEYCLOAK_DB_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, generated once on the server, never leave it; `PAYMENTS_SIMULATED_ENABLED=false` for real payouts (below) |
+| `/opt/escrow/backend.env` | Secrets and per-server backend settings, never committed: `VERIFY_ET_API_KEY`, `IDENTITY_ISSUER_URI`, `ADMIN_CLOUDFLARE_ACCESS_TEAM_DOMAIN`, `ADMIN_CLOUDFLARE_ACCESS_AUDIENCE`, `DEVICES_ATTESTATION_SIGNING_CERT_SHA256`, `DEVICES_COMMAND_KEY_PRIVATE_KEY`; the wallet (`PAYMENTS_TELEBIRR_WALLET_ID`, `PAYMENTS_TELEBIRR_WALLET_MSISDN`), `PAYMENTS_DEVICE_GATEWAY_ENABLED`, `PAYMENTS_DEVICE_GATEWAY_MAX_PAYOUT`; deal notifications' VAPID keys (`PUSH_VAPID_PUBLIC_KEY`, `PUSH_VAPID_PRIVATE_KEY`, `PUSH_VAPID_SUBJECT`) |
 | `/opt/escrow/keycloak.env` | Keycloak's: `AFROMESSAGE_API_KEY`, `PHONE_OTP_SMS_SENDER` |
 | `/opt/escrow/RELEASE` | Label of the release that is live |
 | `/etc/caddy/sites/escrow.caddy` | Both sites on the server's shared Caddy; from `escrow.caddy` |
@@ -177,4 +177,39 @@ docker logs -f escrow-restore      # "recovery stopping before ...", then "datab
 Use the newest backup taken before `TARGET_TIME`. Check the copy with `drills/verify.sql` and look at what you came for;
 moving it into place is a decision for two people (dump from the copy, or swap the volumes with the stack stopped).
 Backups and archive are on the same disk as the database for now: copy them off the server before relying on them.
+
+## Real payouts through the payment phone
+
+Off by default. To turn them on, all of these, in this order:
+
+1. `backend.env`: the wallet (`PAYMENTS_TELEBIRR_WALLET_ID=main`, `PAYMENTS_TELEBIRR_WALLET_MSISDN=09…`), `PAYMENTS_DEVICE_GATEWAY_ENABLED=true` and a cap, `PAYMENTS_DEVICE_GATEWAY_MAX_PAYOUT=5.00`.
+2. `.env` (not `backend.env`: `compose.yml` sets the simulator in its `environment` block, which overrides `env_file`): `PAYMENTS_SIMULATED_ENABLED=false`. Then `docker compose up -d backend`, and check with `docker compose exec backend env | grep PAYMENTS_`.
+3. In the console: enrol the release build of the payment phone, **Payment phones → Assign to wallet**, and have the second operator approve it.
+4. Lower the limits (**Controls and limits → Lower now**) and lift `payouts_paused` (two operators).
+
+The console's **Today** page shows whether payouts run, through which provider (a simulator is called out), and whether the phone is assigned and polling. Wallet reconciliation pauses payouts by itself when the phone has not reported a balance for a while; lifting the pause again takes two operators.
+
+## Keycloak changes after the first start
+
+The realm in `infra/keycloak/escrow-realm.json` is imported once. A later change to it is made by hand on the server, with `kcadm.sh` inside the Keycloak container (log in as the bootstrap admin from `.env`). For example, the `preferred_username` mapper on `escrow-backoffice` (operators' names in the console):
+
+```
+kcadm.sh create clients/<escrow-backoffice id>/protocol-mappers/models -r escrow -s name=username \
+  -s protocol=openid-connect -s protocolMapper=oidc-usermodel-property-mapper \
+  -s 'config."user.attribute"=username' -s 'config."claim.name"=preferred_username' \
+  -s 'config."jsonType.label"=String' -s 'config."access.token.claim"=true' -s 'config."id.token.claim"=true'
+```
+
+## Deal notifications
+
+Web Push is off until `backend.env` has a VAPID key pair. Generate one on the server, so the private key never leaves it:
+
+```
+openssl ecparam -name prime256v1 -genkey -noout -out /tmp/vapid.pem
+openssl ec -in /tmp/vapid.pem -outform DER | dd bs=1 skip=7 count=32 | base64 -w0 | tr '+/' '-_' | tr -d =   # PUSH_VAPID_PRIVATE_KEY
+openssl ec -in /tmp/vapid.pem -pubout -outform DER | tail -c 65 | base64 -w0 | tr '+/' '-_' | tr -d =       # PUSH_VAPID_PUBLIC_KEY
+shred -u /tmp/vapid.pem
+```
+
+with `PUSH_VAPID_SUBJECT` a `mailto:` or `https:` contact for the push services. Changing the key pair silently ends every existing subscription: customers turn notifications on again.
 

@@ -29,4 +29,4 @@ All three are needed; without any of them the bot is off, the webhook answers 40
 
 1. In Telegram, @BotFather → `/newbot`; note the token.
 2. @BotFather → `/newapp` (or Bot Settings → Configure Mini App): the web app URL, so `t.me/<bot>/<app>?startapp=<invite code>` links also work.
-3. Put the token in the backend's and Keycloak's environment (staging: `backend.env` and `keycloak.env`), with the webhook secret and app URL in `backend.env`, and restart both. The backend registers the webhook and menu button itself.
+3. Put the token in the backend's and Keycloak's environment, with the webhook secret and app URL in the backend's, and restart both. The backend registers the webhook and menu button itself. On staging, `infra/staging/set-telegram-bot.sh` does all of this: it asks for the token without echoing it and generates the secret on the server.

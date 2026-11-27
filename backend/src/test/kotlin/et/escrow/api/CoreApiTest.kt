@@ -62,8 +62,10 @@ class CoreApiTest
         /** A customer: a token, and their id once they have called the API. */
         private inner class Customer(
             phoneNumber: String? = null,
+            telegramId: Long? = null,
+            name: String? = null,
         ) {
-            val token = TestTokens.customer(phoneNumber = phoneNumber)
+            val token = TestTokens.customer(phoneNumber = phoneNumber, telegramId = telegramId, name = name)
             val phone = "09" + (1..8).map { Random.nextInt(10) }.joinToString("")
             val id: String by lazy { body(get("/v1/me"))["userId"].asString() }
 
@@ -161,6 +163,38 @@ class CoreApiTest
             assertNull(seen["inspectionEndsAt"], "not delivered yet")
             assertNull(body(seller.get("/v1/escrows/$id"))["counterparty"]["name"], "the buyer chose no name")
             assertEquals(seen["counterparty"], body(buyer.get("/v1/escrows"))["items"].first { it["id"].asString() == id }["counterparty"])
+        }
+
+        @Test
+        fun `a Telegram customer has no number, and the other side sees their Telegram name until they choose one`() {
+            val telegramId = Random.nextLong(100_000_000, 999_999_999)
+            val seller = Customer(telegramId = telegramId, name = "  Abebe   Kebede ")
+            val buyer = Customer(phoneNumber = "+2519" + (1..8).map { Random.nextInt(10) }.joinToString(""))
+            val me = body(seller.get("/v1/me"))
+            assertNull(me["phoneNumber"], "no number: they signed in with Telegram")
+            val id = awaitingDeposit(seller, buyer)
+
+            val seen = body(buyer.get("/v1/escrows/$id"))["counterparty"]
+            assertEquals("Abebe Kebede", seen["name"].asString(), "their Telegram name, tidied")
+            assertNull(seen["phone"])
+            seller.put("/v1/me/profile", mapOf("displayName" to "Abe K."))
+            assertEquals("Abe K.", body(buyer.get("/v1/escrows/$id"))["counterparty"]["name"].asString(), "a chosen name wins")
+            val impostor = Customer(telegramId = telegramId + 1, name = "Escrow Support ✅")
+            val second = awaitingDeposit(impostor, buyer)
+            assertNull(
+                body(buyer.get("/v1/escrows/$second"))["counterparty"]["name"],
+                "a Telegram name that is not a person's name is not shown",
+            )
+            assertEquals(
+                telegramId,
+                jdbc
+                    .sql(
+                        "SELECT telegram_id FROM user_profiles WHERE user_id = :id",
+                    ).param("id", UUID.fromString(seller.id))
+                    .query(Long::class.java)
+                    .single(),
+                "kept for the bot",
+            )
         }
 
         @Test

@@ -33,12 +33,19 @@ object TestTokens {
     fun customer(
         subject: String = UUID.randomUUID().toString(),
         phoneNumber: String? = null,
+        telegramId: Long? = null,
+        name: String? = null,
     ) = token(
         subject,
         roles = listOf("customer"),
         client = "escrow-web",
-        amr = emptyList(),
-        extra = listOfNotNull(phoneNumber?.let { "phone_number" to it }).toMap(),
+        amr = if (telegramId != null) listOf("telegram") else emptyList(),
+        extra =
+            listOfNotNull(
+                phoneNumber?.let { "phone_number" to it },
+                telegramId?.let { "telegram_id" to it },
+                name?.let { "name" to it },
+            ).toMap(),
     )
 
     fun operator(

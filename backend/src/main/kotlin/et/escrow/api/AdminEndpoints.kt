@@ -530,7 +530,9 @@ class AdminEndpoints(
                         else ->
                             ids[actor]?.let(found::get)?.let { p ->
                                 p.username
-                                    ?: listOfNotNull(p.displayName, Profiles.masked(p.phoneNumber)).joinToString(" · ").ifEmpty { null }
+                                    ?: listOfNotNull(p.shownName, Profiles.masked(p.phoneNumber), p.telegramId?.let { "Telegram $it" })
+                                        .joinToString(" · ")
+                                        .ifEmpty { null }
                             }
                     }
                 name?.let { actor to it }

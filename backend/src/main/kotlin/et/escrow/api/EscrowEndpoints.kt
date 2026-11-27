@@ -299,7 +299,7 @@ class EscrowEndpoints(
             counterpartyId = userIdOf(counterparty),
             counterparty =
                 Counterparty(
-                    name = counterpartyProfile?.displayName,
+                    name = counterpartyProfile?.shownName,
                     phone = Profiles.masked(counterpartyProfile?.phoneNumber),
                 ),
             paymentDeadline = deadlines[TimerKind.DEPOSIT_DEADLINE].takeIf { escrow.state == EscrowState.AWAITING_DEPOSIT },

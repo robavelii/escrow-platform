@@ -59,8 +59,7 @@ class Users(
 ) {
     private data class Known(
         val id: UUID,
-        val phoneNumber: String?,
-        val username: String?,
+        val fromToken: Profiles.FromToken,
     )
 
     /**
@@ -78,9 +77,20 @@ class Users(
         val known = find(issuer, subject)
         val userId = known?.id ?: register(issuer, subject)
         val roles = tokens.roles(jwt)
-        val phone = jwt.getClaimAsString("phone_number")
-        val username = jwt.getClaimAsString("preferred_username")?.takeIf { Role.OPERATOR in roles }
-        if (known == null || known.phoneNumber != phone || known.username != username) profiles.recordFromToken(userId, phone, username)
+        val telegramId =
+            runCatching {
+                (jwt.claims["telegram_id"] as? Number)?.toLong() ?: jwt.getClaimAsString("telegram_id")?.toLong()
+            }.getOrNull()
+        val fromToken =
+            Profiles.clean(
+                Profiles.FromToken(
+                    phoneNumber = jwt.getClaimAsString("phone_number"),
+                    username = jwt.getClaimAsString("preferred_username")?.takeIf { Role.OPERATOR in roles },
+                    telegramId = telegramId,
+                    telegramName = jwt.getClaimAsString("name")?.takeIf { telegramId != null },
+                ),
+            )
+        if (known == null || known.fromToken != fromToken) profiles.recordFromToken(userId, fromToken)
         return CurrentUser(userId, roles, tokens.hasMfa(jwt))
     }
 
@@ -91,14 +101,23 @@ class Users(
         jdbc
             .sql(
                 """
-                SELECT u.id, p.phone_number, p.username
+                SELECT u.id, p.phone_number, p.username, p.telegram_id, p.telegram_name
                 FROM users u LEFT JOIN user_profiles p ON p.user_id = u.id
                 WHERE u.issuer = :issuer AND u.subject = :subject
                 """.trimIndent(),
             ).param("issuer", issuer)
             .param("subject", subject)
-            .query { rs, _ -> Known(rs.getObject("id", UUID::class.java), rs.getString("phone_number"), rs.getString("username")) }
-            .optional()
+            .query { rs, _ ->
+                Known(
+                    rs.getObject("id", UUID::class.java),
+                    Profiles.FromToken(
+                        rs.getString("phone_number"),
+                        rs.getString("username"),
+                        rs.getObject("telegram_id") as Long?,
+                        rs.getString("telegram_name"),
+                    ),
+                )
+            }.optional()
             .orElse(null)
 
     /** Creates the user; a concurrent first request for the same person wins and both get its id. */

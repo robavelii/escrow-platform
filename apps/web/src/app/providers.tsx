@@ -7,6 +7,7 @@ import { I18nProvider, useI18n } from "@/i18n/I18n";
 import { api, type Schemas, unwrap } from "@/lib/api";
 import "@/lib/install";
 import { users } from "@/lib/oidc";
+import { inTelegram, landing, takeInitData, takeStartParam } from "@/lib/telegram";
 import { initials } from "@/lib/people";
 
 export function Providers({ children }: { children: ReactNode }) {
@@ -45,6 +46,23 @@ function SignedIn({ children }: { children: ReactNode }) {
       .catch(() => setUser(null));
   }, [path]);
   const signedIn = !!user;
+  // In the Telegram Mini App there is no sign-in screen: Telegram's launch data signs in, once (lib/telegram.ts).
+  const [telegramEnded, setTelegramEnded] = useState(false);
+  useEffect(() => {
+    if (user !== null || !inTelegram()) return;
+    const initData = takeInitData();
+    if (!initData) {
+      setTelegramEnded(true);
+      return;
+    }
+    users()
+      .signinRedirect({
+        state: landing(takeStartParam(), window.location.pathname + window.location.search),
+        ui_locales: language,
+        extraQueryParams: { tg_init_data: initData },
+      })
+      .catch(() => setTelegramEnded(true));
+  }, [user, language]);
   useEffect(() => {
     if (signedIn) unwrap(api.GET("/v1/me")).then(setMe, () => undefined);
   }, [signedIn]);
@@ -56,6 +74,13 @@ function SignedIn({ children }: { children: ReactNode }) {
 
   if (path.startsWith("/callback")) return <>{children}</>;
   if (user === undefined) return <main className="page"><p className="muted">{t.loading}</p></main>;
+  if (user === null && inTelegram()) {
+    return (
+      <main className="page">
+        <p className={telegramEnded ? "error" : "muted"}>{telegramEnded ? t.telegramReopen : t.signingIn}</p>
+      </main>
+    );
+  }
   if (user === null) {
     return (
       <main className="welcome">

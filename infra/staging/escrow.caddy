@@ -21,8 +21,11 @@ escrow-staging.rfh.et {
 		reverse_proxy 127.0.0.1:8090
 	}
 
-	# The customer web app: a static export (apps/web), installed by deploy-apps.sh.
+	# The customer web app: a static export (apps/web), installed by deploy-apps.sh. Only Telegram Web may frame it
+	# (as a Mini App); nobody else.
 	handle {
+		header Content-Security-Policy "frame-ancestors 'self' https://web.telegram.org"
+
 		root * /opt/escrow/web
 		try_files {path} {path}/index.html
 		file_server

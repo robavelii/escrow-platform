@@ -9,6 +9,7 @@ export const en = {
   signOut: "Sign out",
   signingIn: "Signing you in…",
   signInHint: "We send a code to your phone by SMS. No password.",
+  telegramReopen: "Your Telegram sign-in has ended. Close Escrow and open it again from the bot.",
   how: {
     agree: "Agree on the deal: one of you makes an offer, the other joins with its code.",
     pay: "The buyer pays into escrow. We hold the money.",
@@ -297,6 +298,7 @@ export const am: Messages = {
   signOut: "ይውጡ",
   signingIn: "በማስገባት ላይ…",
   signInHint: "ወደ ስልክዎ በኤስኤምኤስ ኮድ እንልካለን። የይለፍ ቃል አያስፈልግም።",
+  telegramReopen: "የቴሌግራም መግቢያዎ አብቅቷል። Escrowን ዘግተው ከቦቱ እንደገና ይክፈቱት።",
   how: {
     agree: "በስምምነቱ ይስማሙ፦ አንዳችሁ ቅናሽ ታቀርባላችሁ፣ ሌላው በኮዱ ይቀላቀላል።",
     pay: "ገዢው ገንዘቡን ለኢስክሮው ይከፍላል። ገንዘቡን እኛ እንይዛለን።",

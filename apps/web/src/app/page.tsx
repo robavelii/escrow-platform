@@ -9,6 +9,7 @@ import { api, type Escrow, idempotent, type Schemas, unwrap } from "@/lib/api";
 import { todo } from "@/lib/deals";
 import { birr } from "@/lib/money";
 import { useInstall } from "@/lib/install";
+import { inTelegram } from "@/lib/telegram";
 import { localPhone } from "@/lib/people";
 import { when } from "@/lib/when";
 
@@ -83,7 +84,8 @@ function InstallBanner() {
       return false;
     }
   });
-  if (hidden || (install.kind !== "prompt" && install.kind !== "ios")) return null;
+  // Inside Telegram the app is not installed: it lives in Telegram.
+  if (hidden || inTelegram() || (install.kind !== "prompt" && install.kind !== "ios")) return null;
   const dismiss = () => {
     setHidden(true);
     try {

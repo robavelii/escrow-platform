@@ -6,6 +6,7 @@ import { problemMessage, useI18n } from "@/i18n/I18n";
 import { api, idempotent, unwrap } from "@/lib/api";
 import { useInstall } from "@/lib/install";
 import { usePush } from "@/lib/push";
+import { inTelegram } from "@/lib/telegram";
 import { initials, localPhone } from "@/lib/people";
 
 /** Who is signed in, the name others see, the language, and signing out (docs/REDESIGN.md, C1). */
@@ -14,6 +15,7 @@ export default function Profile() {
   const { me, setMe, signOut } = useMe();
   const install = useInstall();
   const push = usePush(language);
+  const telegram = inTelegram();
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
@@ -75,7 +77,8 @@ export default function Profile() {
             <button aria-pressed={language === "am"} onClick={() => language !== "am" && toggle()}>አማርኛ</button>
           </span>
         </div>
-        {(push.kind !== "unsupported" || install.kind === "ios") && (
+        {/* In Telegram the bot sends deal notifications, and the app is not installed: it lives in Telegram. */}
+        {!telegram && (push.kind !== "unsupported" || install.kind === "ios") && (
           <label>
             <span className="stacked">
               <span>{t.notify.label}</span>
@@ -88,6 +91,7 @@ export default function Profile() {
             )}
           </label>
         )}
+        {!telegram && (
         <div>
           <span className="stacked">
             <span>{t.install.label}</span>
@@ -97,6 +101,7 @@ export default function Profile() {
           </span>
           {install.kind === "prompt" && <button onClick={install.install}>{t.install.button}</button>}
         </div>
+        )}
       </section>
 
       <div className="stack">

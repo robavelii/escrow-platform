@@ -35,3 +35,36 @@ self.addEventListener("fetch", (event) => {
       ),
   );
 });
+
+// Deal notifications (docs/REDESIGN.md, C5): the server sends {title, body, url}, encrypted to this browser.
+self.addEventListener("push", (event) => {
+  let message = { title: "Escrow", body: "", url: "/" };
+  try {
+    message = { ...message, ...event.data.json() };
+  } catch {
+    // A message we cannot read still says something happened.
+  }
+  event.waitUntil(
+    self.registration.showNotification(message.title, {
+      body: message.body,
+      icon: "/icon-192.png",
+      badge: "/icon-maskable-192.png",
+      data: { url: message.url },
+      tag: message.url,
+      renotify: true,
+    }),
+  );
+});
+
+// Opening a notification shows its deal, in the app if it is open.
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url ?? "/", self.location.origin);
+  if (url.origin !== self.location.origin) return;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
+      const open = windows.find((w) => new URL(w.url).origin === url.origin);
+      return open ? open.navigate(url.href).then((w) => w?.focus()) : self.clients.openWindow(url.href);
+    }),
+  );
+});

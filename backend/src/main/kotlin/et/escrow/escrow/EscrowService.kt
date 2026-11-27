@@ -13,6 +13,7 @@ import et.escrow.shared.Ids
 import et.escrow.shared.Money
 import et.escrow.shared.sum
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Propagation
@@ -39,6 +40,7 @@ class EscrowService(
     private val audit: AuditTrail,
     private val json: JsonMapper,
     private val limits: Limits,
+    private val events: ApplicationEventPublisher,
     @param:Value("\${escrow.deposit-window:PT24H}") private val depositWindow: Duration,
 ) {
     @Transactional
@@ -493,6 +495,7 @@ class EscrowService(
             after = mapOf("state" to after.state.name, "version" to after.version) + details,
         )
         outbox(after, "Escrow${event.name.lowercase().split('_').joinToString("") { it.replaceFirstChar(Char::uppercase) }}")
+        events.publishEvent(EscrowTransitioned(after, escrow.state, actor))
         return after
     }
 

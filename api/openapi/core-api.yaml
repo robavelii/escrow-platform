@@ -37,6 +37,8 @@ tags:
     description: The escrow lifecycle, from acceptance to release.
   - name: funding
     description: Paying the deposit.
+  - name: notifications
+    description: Deal notifications by Web Push.
 paths:
   /v1/me:
     get:
@@ -104,6 +106,81 @@ paths:
           $ref: '#/components/responses/Unprocessable'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /v1/push/key:
+    get:
+      operationId: getPushKey
+      tags: [notifications]
+      summary: The key browsers subscribe to deal notifications with
+      description: The server's VAPID public key (RFC 8292), the `applicationServerKey` for `PushManager.subscribe`.
+      responses:
+        '200':
+          description: Notifications are on.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushKey'
+              example:
+                publicKey: BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/me/push-subscription:
+    put:
+      operationId: subscribeToPush
+      tags: [notifications]
+      summary: Send this browser the caller's deal notifications
+      description: >-
+        Saves the browser's push subscription. Its endpoint must be at a known browser push service (FCM, Mozilla, Apple,
+        Windows); anything else is refused. A browser that subscribed before, as anyone, now notifies the caller only.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PushSubscription'
+            example:
+              endpoint: https://fcm.googleapis.com/fcm/send/example-subscription
+              keys:
+                p256dh: BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                auth: AAAAAAAAAAAAAAAAAAAAAA
+              language: en
+      responses:
+        '204':
+          description: Saved.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+    delete:
+      operationId: unsubscribeFromPush
+      tags: [notifications]
+      summary: Stop sending this browser deal notifications
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - name: endpoint
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 2000
+      responses:
+        '204':
+          description: Removed, or there was nothing to remove.
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /v1/offers:
     post:
       operationId: createOffer
@@ -890,6 +967,25 @@ components:
           description: The name the caller chose, shown to the other side of their deals.
           minLength: 1
           maxLength: 40
+    PushKey:
+      type: object
+      required: [publicKey]
+      properties:
+        publicKey: {type: string, description: "Uncompressed P-256 point, base64url."}
+    PushSubscription:
+      type: object
+      additionalProperties: false
+      required: [endpoint, keys, language]
+      properties:
+        endpoint: {type: string, maxLength: 2000}
+        keys:
+          type: object
+          additionalProperties: false
+          required: [p256dh, auth]
+          properties:
+            p256dh: {type: string, pattern: '^[A-Za-z0-9_-]{86,88}={0,2}$'}
+            auth: {type: string, pattern: '^[A-Za-z0-9_-]{22,24}={0,2}$'}
+        language: {type: string, enum: [en, am], description: "The language notifications are written in."}
     ProfileUpdate:
       type: object
       additionalProperties: false

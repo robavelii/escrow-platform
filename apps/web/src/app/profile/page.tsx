@@ -5,6 +5,7 @@ import { useMe } from "@/app/providers";
 import { problemMessage, useI18n } from "@/i18n/I18n";
 import { api, idempotent, unwrap } from "@/lib/api";
 import { useInstall } from "@/lib/install";
+import { usePush } from "@/lib/push";
 import { initials, localPhone } from "@/lib/people";
 
 /** Who is signed in, the name others see, the language, and signing out (docs/REDESIGN.md, C1). */
@@ -12,6 +13,7 @@ export default function Profile() {
   const { t, language, toggle } = useI18n();
   const { me, setMe, signOut } = useMe();
   const install = useInstall();
+  const push = usePush(language);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
@@ -73,6 +75,19 @@ export default function Profile() {
             <button aria-pressed={language === "am"} onClick={() => language !== "am" && toggle()}>አማርኛ</button>
           </span>
         </div>
+        {(push.kind !== "unsupported" || install.kind === "ios") && (
+          <label>
+            <span className="stacked">
+              <span>{t.notify.label}</span>
+              <small className="muted">
+                {push.kind === "blocked" ? t.notify.blocked : push.kind === "unsupported" ? t.notify.iosInstall : t.notify.hint}
+              </small>
+            </span>
+            {(push.kind === "on" || push.kind === "off") && (
+              <input type="checkbox" role="switch" className="switch" checked={push.kind === "on"} disabled={push.busy} onChange={push.toggle} />
+            )}
+          </label>
+        )}
         <div>
           <span className="stacked">
             <span>{t.install.label}</span>

@@ -192,3 +192,4 @@ input[type="radio"] { width: 22px; min-height: 22px; }
 .install .row { margin: 0; }
 .small-button { min-height: 44px; padding: 0 16px; }
 .stacked { display: flex; flex-direction: column; }
+.switch { width: 24px; height: 24px; min-height: 24px; accent-color: var(--green); flex: none; }

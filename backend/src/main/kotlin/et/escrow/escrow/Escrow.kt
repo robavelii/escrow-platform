@@ -146,6 +146,14 @@ data class Settlement(
     }
 }
 
+/** Published inside the transaction that moved an escrow; listeners that act after commit see only committed moves. */
+data class EscrowTransitioned(
+    val escrow: EscrowView,
+    val from: EscrowState,
+    /** Who caused it, as the audit trail records them. */
+    val actor: String,
+)
+
 /** One recorded event in an escrow's life. */
 data class EscrowHistoryEntry(
     val event: String,

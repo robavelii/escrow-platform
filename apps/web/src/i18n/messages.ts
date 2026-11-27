@@ -26,6 +26,12 @@ export const en = {
   save: "Save",
   edit: "Edit",
   languageLabel: "Language",
+  notify: {
+    label: "Deal notifications",
+    hint: "When it's your turn, when the money is held, when you're paid.",
+    blocked: "Blocked in this browser's settings.",
+    iosInstall: "On iPhone, install the app first.",
+  },
   install: {
     banner: "Install Escrow: it opens like an app and works on a weak connection.",
     button: "Install",
@@ -308,6 +314,12 @@ export const am: Messages = {
   save: "አስቀምጥ",
   edit: "አስተካክል",
   languageLabel: "ቋንቋ",
+  notify: {
+    label: "የስምምነት ማሳወቂያዎች",
+    hint: "የእርስዎ ተራ ሲሆን፣ ገንዘቡ ሲያዝ፣ ሲከፈልዎ።",
+    blocked: "በዚህ አሳሽ ቅንብሮች ውስጥ ታግዷል።",
+    iosInstall: "በአይፎን መጀመሪያ መተግበሪያውን ይጫኑ።",
+  },
   install: {
     banner: "ኢስክሮውን ይጫኑ፦ እንደ መተግበሪያ ይከፈታል፤ በደካማ ኔትወርክም ይሠራል።",
     button: "ጫን",

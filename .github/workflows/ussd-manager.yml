@@ -39,7 +39,7 @@ jobs:
       - uses: android-actions/setup-android@v4
 
       - name: Install SDK packages
-        run: sdkmanager "platforms;android-37.0" "build-tools;36.1.0"
+        run: sdkmanager "platforms;android-37.1" "build-tools;36.1.0"
 
       - uses: gradle/actions/wrapper-validation@v6
 

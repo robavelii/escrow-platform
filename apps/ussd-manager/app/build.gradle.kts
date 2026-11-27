@@ -18,7 +18,13 @@ val commandPublicKey: String = providers.gradleProperty("ussdManager.commandPubl
 
 android {
     namespace = "et.escrow.ussdmanager"
-    compileSdk = 37
+    // Compose 1.13 (BOM 2026.11) needs API 37.1 to compile against.
+    compileSdk {
+        version =
+            release(37) {
+                minorApiLevel = 1
+            }
+    }
 
     defaultConfig {
         applicationId = "et.escrow.ussdmanager"

@@ -22,7 +22,7 @@ dependencies {
     compileOnly("org.keycloak:keycloak-services:$keycloak")
     compileOnly("org.jboss.logging:jboss-logging:3.6.1.Final")
 
-    testImplementation(platform("org.junit:junit-bom:5.13.4"))
+    testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
     testRuntimeOnly("org.jboss.logging:jboss-logging:3.6.1.Final")

@@ -48,7 +48,7 @@ private const val SECRET = "test-webhook-secret-0123456789"
         "payments.resolver.enabled=false",
         "recon.enabled=false",
         "telegram.bot.token=$TOKEN",
-        "telegram.bot.webhook-secret=$SECRET",
+        "telegram.webhook-secret=$SECRET",
         "telegram.app-url=https://app.test/",
         "telegram.bot.register=false",
     ],

@@ -53,7 +53,7 @@ token=""
 
 ssh -o BatchMode=yes "$host" 'set -e
     cd /opt/escrow
-    docker compose up -d --force-recreate keycloak backend >/dev/null 2>&1
+    docker compose up -d --no-deps --force-recreate keycloak backend >/dev/null 2>&1
     for i in $(seq 1 80); do
         curl -sf -o /dev/null http://127.0.0.1:8090/actuator/health/readiness && curl -sf -o /dev/null http://127.0.0.1:8180/auth/realms/escrow/.well-known/openid-configuration && break
         sleep 3

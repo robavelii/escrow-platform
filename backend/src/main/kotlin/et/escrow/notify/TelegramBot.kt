@@ -33,7 +33,7 @@ import java.time.Duration
 @Component
 class TelegramBot(
     @Value("\${telegram.bot.token:}") private val token: String,
-    @param:Value("\${telegram.bot.webhook-secret:}") private val webhookSecret: String,
+    @param:Value("\${telegram.webhook-secret:}") private val webhookSecret: String,
     @Value("\${telegram.app-url:}") appUrl: String,
     @param:Value("\${telegram.api-base:https://api.telegram.org}") private val apiBase: String,
     /** Whether to call setWebhook and friends at start; tests and secondary deployables turn it off. */

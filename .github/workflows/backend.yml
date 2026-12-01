@@ -25,6 +25,9 @@ on:
       - "drills/**"
       - ".github/workflows/backend.yml"
 
+  # Redeploy main by hand (Actions → Backend → Run workflow), e.g. after changing the deploy secrets.
+  workflow_dispatch:
+
 permissions:
   contents: read
 
@@ -74,11 +77,11 @@ jobs:
           retention-days: 7
 
       - name: Keep the boot jar for the deploy job
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         run: cp "$(find build/libs -name '*.jar' ! -name '*-plain.jar' -print -quit)" build/app.jar
 
       - name: Upload the boot jar
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v7
         with:
           name: backend-jar
@@ -90,7 +93,7 @@ jobs:
   deploy:
     name: Deploy to staging
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

@@ -1,6 +1,6 @@
 # Security and Testing Roadmap
 
-Status: draft v1, 2026-10-13. This is the plan for finding what the build missed before any participant money moves. It turns the **G3 Technical** launch gate in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) §8 into concrete, checkable work. The pre-go-live campaign is tracked in robavelii/escrow#25, which stays open until sign-off.
+Status: draft v1, 2026-10-13. This is the plan for finding what the build missed before any participant money moves. It turns the **G3 Technical** launch gate in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) §8 into concrete, checkable work. The pre-go-live campaign is tracked in #25, which stays open until sign-off.
 
 It has two tracks:
 
@@ -148,7 +148,7 @@ Each item is a PR, following [`CONTRIBUTING.md`](../CONTRIBUTING.md). They do no
 
 ### 4.1 Security acceptance criteria for the remaining roadmap items
 
-These are added to the acceptance criteria of each [`ROADMAP.md`](ROADMAP.md) item. The tests go into the security suite (A5). Items 3.2 and 3.3 merged before this document existed (robavelii/escrow#23, robavelii/escrow#24): their rows are checked against the merged code, and any missing test is added under A5.
+These are added to the acceptance criteria of each [`ROADMAP.md`](ROADMAP.md) item. The tests go into the security suite (A5). Items 3.2 and 3.3 merged before this document existed ([#23](https://github.com/robavelii/escrow-platform/commit/930f36059822), [#24](https://github.com/robavelii/escrow-platform/commit/7f1420355252)): their rows are checked against the merged code, and any missing test is added under A5.
 
 | Item | Security tests that must be in the PR |
 |---|---|

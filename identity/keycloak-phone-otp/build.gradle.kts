@@ -14,7 +14,7 @@ repositories {
     mavenCentral()
 }
 
-val keycloak = "26.8.2"
+val keycloak = "26.8.3"
 
 dependencies {
     compileOnly("org.keycloak:keycloak-server-spi:$keycloak")
